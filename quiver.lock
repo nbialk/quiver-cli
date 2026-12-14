@@ -1,20 +1,20 @@
 {
   "catalog": {
-    "fetchedAt": "2026-06-13T11:43:03.855Z",
+    "fetchedAt": "2026-12-01T13:11:53.849Z",
     "ref": null,
-    "resolved": null,
-    "source": "local:template/.agents"
+    "resolved": "09d170c8adaa26f1e0d0976e80d4db6c61154619",
+    "source": "github:nbialk/quiver-catalog"
   },
   "entries": {
     "command:cp": {
       "digest": "sha256:72929296a712b135be5efec3125f7f837116e44d3dac13fd645239ac6b1e3174",
       "installedPath": "commands/cp.md",
       "source": {
-        "commit": "233a2b2a696d0c8803da99811cb39675455a40b2",
+        "commit": "09d170c8adaa26f1e0d0976e80d4db6c61154619",
         "digest": "sha256:72929296a712b135be5efec3125f7f837116e44d3dac13fd645239ac6b1e3174",
         "kind": "github",
         "path": "commands/cp.md",
-        "ref": "main",
+        "ref": null,
         "repo": "nbialk/quiver-catalog"
       },
       "type": "command"
@@ -23,11 +23,11 @@
       "digest": "sha256:4c3141ebb64616a28a04e8db2ad8d5b862a88ddc3d66745cbe098b14d23afe7e",
       "installedPath": "commands/review.md",
       "source": {
-        "commit": "233a2b2a696d0c8803da99811cb39675455a40b2",
+        "commit": "09d170c8adaa26f1e0d0976e80d4db6c61154619",
         "digest": "sha256:4c3141ebb64616a28a04e8db2ad8d5b862a88ddc3d66745cbe098b14d23afe7e",
         "kind": "github",
         "path": "commands/review.md",
-        "ref": "main",
+        "ref": null,
         "repo": "nbialk/quiver-catalog"
       },
       "type": "command"
@@ -35,44 +35,76 @@
     "mcp:context7": {
       "configDigest": "sha256:c41554e5c6c2c8667833cfa08ed952fedc7130897008794f633045420bef23a3",
       "source": {
-        "commit": "233a2b2a696d0c8803da99811cb39675455a40b2",
+        "commit": "09d170c8adaa26f1e0d0976e80d4db6c61154619",
         "digest": "sha256:c41554e5c6c2c8667833cfa08ed952fedc7130897008794f633045420bef23a3",
         "kind": "github",
         "path": "",
-        "ref": "main",
+        "ref": null,
         "repo": "nbialk/quiver-catalog"
       },
-      "tools": {
-        "query-docs": {
-          "description": "Retrieves and queries up-to-date documentation and code examples from Context7 for any programming library or framework.\n\nYou must call 'Resolve Context7 Library ID' tool first to obtain the exact Context7-compatible library ID required to use this tool, UNLESS the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.\n\nDo not call this tool more than 3 times per question.",
-          "inputSchemaHash": "sha256:6b6c59ee65e0d7fcbf0aaf4eb42f419e6b13927808ec75af09e62e55921b8942",
-          "tokens": 422
-        },
-        "resolve-library-id": {
-          "description": "Resolves a package/product name to a Context7-compatible library ID and returns matching libraries.\n\nYou MUST call this function before 'Query Documentation' tool to obtain a valid Context7-compatible library ID UNLESS the user explicitly provides a library ID in the format '/org/project' or '/org/project/version' in their query.\n\nEach result includes:\n- Library ID: Context7-compatible identifier (format: /org/project)\n- Name: Library or package name\n- Description: Short summary\n- Code Snippets: Number of available code examples\n- Source Reputation: Authority indicator (High, Medium, Low, or Unknown)\n- Benchmark Score: Quality indicator (100 is the highest score)\n- Versions: List of versions if available. Use one of those versions if the user provides a version in their query. The format of the version is /org/project/version.\n\nFor best results, select libraries based on name match, source reputation, snippet coverage, benchmark score, and relevance to your use case.\n\nSelection Process:\n1. Analyze the query to understand what library/package the user is looking for\n2. Return the most relevant match based on:\n- Name similarity to the query (exact matches prioritized)\n- Description relevance to the query's intent\n- Documentation coverage (prioritize libraries with higher Code Snippet counts)\n- Source reputation (consider libraries with High or Medium reputation more authoritative)\n- Benchmark Score: Quality indicator (100 is the highest score)\n\nResponse Format:\n- Return the selected library ID in a clearly marked section\n- Provide a brief explanation for why this library was chosen\n- If multiple good matches exist, acknowledge this but proceed with the most relevant one\n- If no good matches exist, clearly state this and suggest query refinements\n\nFor ambiguous queries, request clarification before proceeding with a best-guess match.\n\nIMPORTANT: Do not call this tool more than 3 times per question. If you cannot find what you need after 3 calls, use the best result you have.",
-          "inputSchemaHash": "sha256:ff2f303df2072ada223b45bd44955411763b5b6513f9a680400872732fe976b6",
-          "tokens": 724
-        }
-      },
-      "toolsFetchedAt": "2026-08-31T15:42:15.799Z",
+      "tools": null,
+      "toolsFetchedAt": null,
       "transport": "http",
       "type": "mcp"
     },
-    "skill:improve": {
-      "digest": "sha256:e2f901f7dd4af854bbc07022c08c5a0428617f585607b10745eb6a28c98feda9",
+    "plugin:rtk": {
+      "digest": "sha256:d05c93880377bb12ef3af32fcc73f7ecc1c55b60ee2c90dae2caad525c0959f5",
+      "installedPath": "plugins/opencode/rtk.ts",
+      "provider": "opencode",
+      "requires": [
+        {
+          "command": "rtk",
+          "latest": {
+            "github": "rtk-ai/rtk"
+          },
+          "versionArgs": [
+            "--version"
+          ]
+        }
+      ],
+      "source": {
+        "commit": "09d170c8adaa26f1e0d0976e80d4db6c61154619",
+        "digest": "sha256:d05c93880377bb12ef3af32fcc73f7ecc1c55b60ee2c90dae2caad525c0959f5",
+        "kind": "github",
+        "path": "",
+        "ref": null,
+        "repo": "nbialk/quiver-catalog"
+      },
+      "type": "plugin"
+    },
+    "skill:find-skills": {
+      "digest": "sha256:26991a960bf9e69c4ce36ce46cea4b4ad16069bf8bcb9f4cd5c527d04b50221a",
       "frontmatter": {
-        "description": "Survey any codebase as a senior advisor and produce prioritized, self-contained implementation plans for OTHER models/agents to execute. Strictly read-only on source code — never implements, fixes, or refactors anything itself. Use when asked to audit a codebase, find improvement opportunities (bugs, security, performance, test coverage, tech debt, migrations, DX), suggest features or where to take the project next (roadmap, product direction), or generate handoff plans for another agent to implement.",
-        "name": "improve",
+        "description": "Helps users discover and install agent skills when they ask questions like \"how do I do X\", \"find a skill for X\", \"is there a skill that can...\", or express interest in extending capabilities. This skill should be used when the user is looking for functionality that might exist as an installable skill.",
+        "name": "find-skills",
         "version": null
       },
-      "installedPath": "skills/code/improve",
+      "installedPath": "skills/find-skills",
       "source": {
-        "commit": "03369ee6d7cafbfcecc4346539b05b3dc0a603bb",
-        "digest": "sha256:e2f901f7dd4af854bbc07022c08c5a0428617f585607b10745eb6a28c98feda9",
+        "commit": "5a6667828c196eb777dd1dc55189464b6f08a333",
+        "digest": "sha256:26991a960bf9e69c4ce36ce46cea4b4ad16069bf8bcb9f4cd5c527d04b50221a",
         "kind": "github",
-        "path": "skills/improve",
+        "path": "skills/find-skills",
         "ref": "main",
-        "repo": "shadcn/improve"
+        "repo": "vercel-labs/skills"
+      },
+      "type": "skill"
+    },
+    "skill:security-audit": {
+      "digest": "sha256:843ad2509eab0866e35aaffce152ac65a7be19180d458ef5c5c32e1647263362",
+      "frontmatter": {
+        "description": "Security guidance and vulnerability review for codebases, APIs, services, CLI tools, libraries, and daemons. Use for security questions, focused reviews, vulnerability research, security audits, pen tests, or the security review of one change (a diff, branch, merge request, or pull request, in a session or in CI). Run a full audit only for explicit codebase audit or pen-test requests, full/comprehensive/end-to-end reviews, or requested report artifacts.",
+        "name": "security-audit",
+        "version": null
+      },
+      "installedPath": "skills/security-audit",
+      "source": {
+        "commit": "101fdc420091c8d97acd1fbacfbea4a6815c02b2",
+        "digest": "sha256:843ad2509eab0866e35aaffce152ac65a7be19180d458ef5c5c32e1647263362",
+        "kind": "github",
+        "path": "skills/security-audit",
+        "ref": "main",
+        "repo": "cloudflare/security-audit-skill"
       },
       "type": "skill"
     }
