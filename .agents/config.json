@@ -2,12 +2,6 @@
   "shared": {
     "devCommand": "pnpm run dev"
   },
-  "mcpServers": {
-    "context7": {
-      "transport": "http",
-      "url": "https://mcp.context7.com/mcp"
-    }
-  },
   "claude": {
     "settings": {
       "permissions": {
@@ -20,6 +14,29 @@
         ]
       },
       "enableAllProjectMcpServers": true
+    }
+  },
+  "mcpServers": {
+    "context7": {
+      "transport": "http",
+      "url": "https://mcp.context7.com/mcp"
+    }
+  },
+  "plugins": {
+    "rtk": {
+      "provider": "opencode",
+      "sourcePath": "plugins/opencode/rtk.ts",
+      "requires": [
+        {
+          "command": "rtk",
+          "versionArgs": [
+            "--version"
+          ],
+          "latest": {
+            "github": "rtk-ai/rtk"
+          }
+        }
+      ]
     }
   }
 }

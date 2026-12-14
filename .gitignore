@@ -12,3 +12,6 @@ opencode.json
 /.quiver-stage-*
 # Local secrets for MCP env-var interpolation
 .env.local
+
+# Local overrides (quiver-cli enable/disable)
+.agents/config.local.json
