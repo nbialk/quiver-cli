@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.4.1](https://github.com/nbialk/quiver-cli/compare/v2.4.0...v2.4.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **ci:** scope tests to project and allow packaging timeout ([9415cfc](https://github.com/nbialk/quiver-cli/commit/9415cfce82c70a4c4b52c5958d84a375855a1ead))
+* **ci:** use npm trusted publishing and allow release retries ([400bb24](https://github.com/nbialk/quiver-cli/commit/400bb24cda4c86500b872d3a9d46f08d633ee68a))
+
 ## [2.4.0](https://github.com/nbialk/quiver-cli/compare/v2.3.0...v2.4.0) (2026-11-23)
 
 
