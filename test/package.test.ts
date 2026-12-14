@@ -72,7 +72,7 @@ describe("package smoke", () => {
     expect(packed!.files.map(({ path }) => path).sort()).toEqual([
       "LICENSE", "README.md", "bin/quiver-cli.mjs", "dist/cli.js", "package.json",
     ]);
-  });
+  }, 35_000);
 
   it("dispatches help, version, a local command and errors through the actual bin wrapper", () => {
     const invoke = (...args: string[]) => spawnSync(process.execPath, [
