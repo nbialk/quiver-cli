@@ -29,7 +29,7 @@
     "@iarna/toml": "^2.2.5",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "semver": "^7.8.5",
-    "tar": "^7.5.22"
+    "tar": "^8.0.2"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
