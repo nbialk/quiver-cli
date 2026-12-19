@@ -115,6 +115,24 @@ const options = (id?: string, overrides: Partial<CliOptions> = {}): CliOptions =
   ...overrides,
 });
 
+it("expands packs once, reusing installed entries on repeat installs", async () => {
+  setup();
+  writeFileSync(join(catalogDir!, "packs.json"), JSON.stringify({
+    design: ["skill:installed", "skill:new-skill", "skill:new-skill"],
+  }));
+  await add(options("pack:design"));
+  await add(options("pack:design"));
+  expect(Object.keys(readLockfile(repoDir!)!.entries).sort()).toEqual(["skill:installed", "skill:new-skill"]);
+  expect(ui.success).toHaveBeenCalledTimes(1);
+});
+
+it.each(["pack:nested", "skill:missing", "plugin:unexpected"])("rejects %s before installing any pack member", async member => {
+  setup();
+  writeFileSync(join(catalogDir!, "packs.json"), JSON.stringify({ design: ["skill:new-skill", member] }));
+  await expect(add(options("pack:design"))).rejects.toThrow();
+  expect(existsSync(join(repoDir!, ".agents/skills/new-skill"))).toBe(false);
+});
+
 const directCandidate = (name = "my-alias"): PreparedEntry => {
   const catalog = loadCatalog({ source: `local:${catalogDir}`, root: catalogDir! });
   const selected = {

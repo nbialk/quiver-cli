@@ -1,6 +1,6 @@
 import type { CliOptions } from "../cli.js";
 import { loadCatalog } from "../catalog/discover.js";
-import { readSkillReferences } from "../catalog/index.js";
+import { readPack, readSkillReferences } from "../catalog/index.js";
 import { resolveCatalog } from "../catalog/resolve.js";
 import { readLockfile, requireV2Lockfile } from "../lockfile/io.js";
 import { PROVIDERS } from "../lockfile/schema.js";
@@ -60,7 +60,8 @@ export const add = async (options: CliOptions): Promise<void> => {
     const references = readSkillReferences(source.root, catalog);
     let ids: string[];
     if (input) {
-      ids = [resolveCatalogId(input, catalog, references)];
+      const requested = input.startsWith("pack:") ? readPack(source.root, input.slice(5)) : [input];
+      ids = requested.map(id => resolveCatalogId(id, catalog, references));
     } else {
       const providers = lock.providers?.length ? lock.providers : [...PROVIDERS];
       const available: SelectableCatalog = {

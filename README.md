@@ -42,6 +42,7 @@ existing local content and refuses to replace an existing lockfile.
 ```bash
 quiver-cli add                         # browse remaining catalog entries
 quiver-cli add mcp:context7            # select one entry
+quiver-cli add pack:design             # install the design workflow and /design
 quiver-cli add --all                   # explicitly select all remaining entries
 quiver-cli add github:vercel-labs/agent-skills/skills/react-best-practices --name=react-performance
 quiver-cli sync                        # local provider regeneration
@@ -51,6 +52,13 @@ quiver-cli check --offline             # local checks only
 Commit `.agents/`, `quiver.lock` and the generated ignore rules, then restart
 your provider to load its configuration. Keep `.env.local` and
 `.agents/config.local.json` private and gitignored.
+
+Catalogs can define installation shortcuts in a separate `packs.json`, e.g.
+`{"design":["skill:design-workflow","command:design"]}`. `add pack:design`
+resolves all members before installation and skips existing IDs. Run it again
+to pick up new members. Update and remove individual entries by ID; packs
+have no separate lock entry. In OpenCode, use `/design` with the current
+context or `/design Review the checkout changes` for an explicit target.
 
 ## Sources And Pins
 

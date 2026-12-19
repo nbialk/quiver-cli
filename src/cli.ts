@@ -35,7 +35,7 @@ Usage:
 
 Commands:
   init             Select catalog entries, or start locally with --empty
-  add [id|source]   Add catalog entries or a direct GitHub skill source
+  add [id|source]   Add a catalog entry, pack:name or a direct GitHub skill source
   remove <id>      Remove a single entry; keep lockfile + configs consistent
   disable <id>     Turn an MCP server off locally (mcp:<name>, gitignored override)
   enable <id>      Turn a locally disabled MCP server back on

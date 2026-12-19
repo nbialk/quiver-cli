@@ -20,6 +20,29 @@ export interface SkillReference {
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+export const readPack = (root: string, name: string): string[] => {
+  const path = resolve(root, "packs.json");
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat) throw new Error(`Unknown pack:${name}: catalog has no packs.json.`);
+  assertSafeMutationPath(root, path, "Catalog packs");
+  if (!stat.isFile() || stat.nlink !== 1) throw new Error("Expected a regular packs.json file.");
+  let packs: unknown;
+  try {
+    packs = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    throw new Error("Invalid packs.json: expected valid JSON.");
+  }
+  if (!object(packs) || !Object.hasOwn(packs, name) || !parseEntryId(`skill:${name}`)) {
+    throw new Error(`Unknown pack:${name}.`);
+  }
+  const members = packs[name];
+  if (!Array.isArray(members) || !members.length ||
+    members.some(id => typeof id !== "string" || !parseEntryId(id) || !/^(skill|command):/.test(id))) {
+    throw new Error(`Invalid pack:${name}: expected a non-empty array of skill: or command: IDs.`);
+  }
+  return [...new Set<string>(members)];
+};
+
 export const readSkillReferences = (
   root: string,
   catalog: Catalog,
