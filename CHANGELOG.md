@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.0](https://github.com/nbialk/quiver-cli/compare/v2.4.1...v2.5.0) (2026-12-19)
+
+
+### Features
+
+* **add:** support installing catalog packs ([e36e4b2](https://github.com/nbialk/quiver-cli/commit/e36e4b2f44803fd284e29f7a13d1fb003cfd7d96))
+
 ## [2.4.1](https://github.com/nbialk/quiver-cli/compare/v2.4.0...v2.4.1) (2026-12-14)
 
 
