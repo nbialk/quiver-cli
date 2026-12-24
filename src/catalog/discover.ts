@@ -1,16 +1,27 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { relative, resolve, win32 } from "node:path";
 
 import { resolveContainedPath } from "../path.js";
+import { parseEntryId } from "../lockfile/schema.js";
 import { validatePluginRequirements, type PluginRequirement } from "../plugins/requirements.js";
 import { fileDigest, jsonDigest, treeDigest } from "./digest.js";
 import { readFrontmatter } from "./frontmatter.js";
 import type { ResolvedCatalog } from "./resolve.js";
 
+// Only names of environment variables belong in shared OAuth configuration.
+// An empty object requests client-managed discovery and registration.
+export interface OAuthClient {
+  clientIdEnv?: string;
+  clientSecretEnv?: string;
+  callbackPort?: number;
+  scopes?: string[];
+}
+
 export interface HttpServer {
   transport: "http";
   url: string;
   headers?: Record<string, string>;
+  oauth?: OAuthClient | false;
 }
 
 export interface StdioServer {
@@ -50,6 +61,33 @@ export function validateMcpServer(
       Object.values(record).some((item) => typeof item !== "string")
     ) {
       throw new Error(`${label}.${field} must be a plain string-valued record`);
+    }
+  }
+  if (server.oauth !== undefined) {
+    if (server.transport !== "http") throw new Error(`${label}.oauth requires HTTP`);
+    if (server.oauth === false) return;
+    const oauth = server.oauth as Record<string, unknown>;
+    if (!oauth || typeof oauth !== "object" || Array.isArray(oauth) ||
+        Object.keys(oauth).some(key => !["clientIdEnv", "clientSecretEnv", "callbackPort", "scopes"].includes(key))) {
+      throw new Error(`${label}.oauth must be false or an OAuth client configuration`);
+    }
+    for (const key of ["clientIdEnv", "clientSecretEnv"]) {
+      const name = oauth[key];
+      if (name !== undefined && (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name))) {
+        throw new Error(`${label}.oauth.${key} must name an environment variable`);
+      }
+    }
+    if (oauth.clientSecretEnv && !oauth.clientIdEnv) throw new Error(`${label}.oauth requires clientIdEnv`);
+    if (oauth.scopes !== undefined && (!Array.isArray(oauth.scopes) ||
+        !oauth.scopes.length || oauth.scopes.some(scope => typeof scope !== "string" || !/^[\w:/.-]+$/.test(scope)))) {
+      throw new Error(`${label}.oauth.scopes must be an array of nonempty scope names`);
+    }
+    const port = oauth.callbackPort;
+    if (port !== undefined && (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535)) {
+      throw new Error(`${label}.oauth.callbackPort must be a valid port`);
+    }
+    if (Object.keys(server.headers ?? {}).some(key => key.toLowerCase() === "authorization")) {
+      throw new Error(`${label} cannot combine OAuth with an Authorization header`);
     }
   }
 }
@@ -94,6 +132,7 @@ export interface CatalogMcp {
   name: string;
   server: McpServer;
   configDigest: string;
+  builtin?: boolean;
 }
 
 export interface CatalogPlugin {
@@ -116,7 +155,9 @@ export interface Catalog {
 
 const readConfig = (root: string): { config: CatalogConfig; path: string } => {
   const path = resolve(root, "config.json");
-  if (!existsSync(path)) return { config: {}, path };
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat) return { config: {}, path };
+  if (!stat.isFile() || stat.nlink !== 1) throw new Error("Expected a regular config.json file without hard links.");
   return { config: JSON.parse(readFileSync(path, "utf8")) as CatalogConfig, path };
 };
 
@@ -202,11 +243,12 @@ const discoverCommands = (root: string): CatalogCommand[] => {
     });
 };
 
-const discoverMcp = (config: CatalogConfig): CatalogMcp[] => {
+export const discoverMcp = (config: CatalogConfig): CatalogMcp[] => {
   const servers = config.mcpServers ?? {};
   return Object.keys(servers)
     .sort((a, b) => a.localeCompare(b))
     .map((name) => {
+      if (!parseEntryId(`mcp:${name}`)) throw new Error("Invalid MCP name: expected a safe single path segment.");
       const server = servers[name];
       validateMcpServer(server, `MCP server "${name}"`);
       return { name, server, configDigest: jsonDigest(server) };
@@ -237,14 +279,15 @@ const discoverPlugins = (root: string, config: CatalogConfig): CatalogPlugin[] =
       };
     });
 
-export const loadCatalog = (catalog: ResolvedCatalog): Catalog => {
+export const loadCatalog = (catalog: ResolvedCatalog, mcpOverride?: CatalogMcp[]): Catalog => {
   const { config, path } = readConfig(catalog.root);
+  if (mcpOverride) config.mcpServers = Object.fromEntries(mcpOverride.map(m => [m.name, m.server]));
   return {
     config,
     configPath: path,
     skills: discoverSkills(catalog.root),
     commands: discoverCommands(catalog.root),
-    mcp: discoverMcp(config),
+    mcp: mcpOverride ?? discoverMcp(config),
     plugins: discoverPlugins(catalog.root, config),
   };
 };

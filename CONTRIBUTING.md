@@ -1,8 +1,8 @@
 # Contributing to quiver-cli
 
 This repository owns the V2 CLI: source resolution, installation, lockfiles,
-local drift checks and native provider generation. Installable catalog content
-is maintained separately in [quiver-catalog](https://github.com/nbialk/quiver-catalog).
+local drift checks, standard MCP definitions and native provider generation.
+Skills, commands and plugins live in [quiver-catalog](https://github.com/nbialk/quiver-catalog).
 
 ## Development Setup
 
@@ -43,8 +43,10 @@ README and license files. Do not restore `template/`, vendored external skill
 payloads or catalog-maintenance automation to the CLI repository.
 
 The default source is `github:nbialk/quiver-catalog`. Its index supplies external
-skill pointers while custom skills, commands, plugins and MCP definitions remain
-in that catalog. Curated `posthog-custom` is distinct from original PostHog
+skill pointers while custom skills, commands and plugins remain in that catalog.
+Standard MCP definitions and their setup links live in `src/catalog/builtin.ts`.
+Use an official OAuth flow where available. Keep personal MCPs in the user
+catalog and use fictitious services in tests. Curated `posthog-custom` is distinct from original PostHog
 sources. The CLI repository's `.agents/` is a real local installation, not the
 distribution catalog, and must not be replaced during catalog work.
 

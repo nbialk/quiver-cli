@@ -1,7 +1,8 @@
 import type { CliOptions } from "../cli.js";
 import { loadRepoCatalog, repoCatalogExists } from "../catalog/repo.js";
 import { readLockfile } from "../lockfile/io.js";
-import type { McpEntry, McpToolSnapshot } from "../lockfile/schema.js";
+import { PROVIDERS, type McpEntry, type McpToolSnapshot } from "../lockfile/schema.js";
+import { authLabel, authMethod, safeDetail, setupHint } from "../mcp/setup.js";
 import { formatTokens, sumTokens } from "../mcp/tokens.js";
 import { disabledMcpServers } from "../providers/local-config.js";
 import * as ui from "../ui/prompts.js";
@@ -71,18 +72,23 @@ export const inspect = async (options: CliOptions): Promise<void> => {
 
   // Server detail (url/command) lives in the repo catalog, not the lock.
   let detail: string | null = null;
+  let auth: string | null = null;
+  let method: string | null = null;
+  let hint: string | null = null;
   if (repoCatalogExists(options.targetRoot)) {
     const { catalog } = loadRepoCatalog(options.targetRoot, lock.catalog.source);
     const cat = catalog.mcp.find((m) => m.name === name);
     if (cat) {
-      detail =
-        cat.server.transport === "http"
-          ? cat.server.url
-          : [cat.server.command, ...(cat.server.args ?? [])].join(" ");
+      detail = safeDetail(name, cat.server);
+      auth = authLabel(name, cat.server);
+      method = authMethod(name, cat.server);
+      hint = setupHint(name, cat.server, lock.providers?.length ? lock.providers : PROVIDERS);
     }
   }
 
   const enabled = !disabledMcpServers(options.targetRoot).has(name);
+  if (!enabled) hint = `Re-enable: quiver-cli enable mcp:${name}`;
+  const connect = `quiver-cli connect mcp:${name}`;
   const tools = mcpEntry.tools
     ? Object.entries(mcpEntry.tools)
         .map(([toolName, tool]) => ({ name: toolName, tool }))
@@ -98,6 +104,7 @@ export const inspect = async (options: CliOptions): Promise<void> => {
           name,
           transport: mcpEntry.transport,
           detail,
+          auth, authMethod: method, hint, connect,
           enabled,
           authRequired: mcpEntry.authRequired ?? false,
           toolsFetchedAt: mcpEntry.toolsFetchedAt,
@@ -128,17 +135,16 @@ export const inspect = async (options: CliOptions): Promise<void> => {
       (detail ? `  ${c.dim(detail)}` : "") +
       (enabled ? "" : `  ${c.yellow("disabled")}`),
   );
+  if (auth) lines.push(`  ${auth}${hint ? ` · ${hint}` : ""}`);
+  lines.push(`  Setup and status: ${connect}`);
 
   if (!tools) {
     lines.push("", `  ${c.dim("no tool snapshot recorded yet")}`);
     if (mcpEntry.authRequired) {
-      lines.push(
-        `  ${c.yellow(`${name} requires OAuth`)} ${c.dim(
-          `— check the same-named V2 project entry with 'quiver-cli check mcp:${name} --opencode-status'; V1: 'opencode mcp auth ${name}'`,
-        )}`,
-      );
-    } else {
-      lines.push(`  ${c.dim(`review with 'quiver-cli check mcp:${name}', then record with 'quiver-cli check mcp:${name} --accept'`)}`);
+      lines.push(`  ${c.yellow("The last recorded direct check required authorization.")}`);
+    } else if (enabled) {
+      const extra = mcpEntry.transport === "stdio" ? " --introspect-stdio" : "";
+      lines.push(`  ${c.dim(`review with 'quiver-cli check mcp:${name}${extra}', then record with 'quiver-cli check mcp:${name}${extra} --accept'`)}`);
     }
     lines.push("");
     ui.block(lines);
@@ -191,10 +197,9 @@ export const inspect = async (options: CliOptions): Promise<void> => {
   if (!options.verbose) {
     lines.push(`  ${c.dim("use --verbose for full descriptions")}`);
   }
-  if (missingTokens) {
-    lines.push(
-      `  ${c.dim(`run 'quiver-cli check mcp:${name} --accept' to record missing token estimates`)}`,
-    );
+  if (missingTokens && enabled) {
+    const extra = mcpEntry.transport === "stdio" ? " --introspect-stdio" : "";
+    lines.push(`  ${c.dim(`after review, run 'quiver-cli check mcp:${name}${extra} --accept' to record missing token estimates`)}`);
   }
   lines.push("");
   ui.block(lines);

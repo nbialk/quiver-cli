@@ -98,6 +98,10 @@ const catalogRef = (value: unknown, field: string): CatalogRef => {
 const entrySource = (value: unknown, field: string): EntrySource => {
   const source = object(value, field);
   switch (source.kind) {
+    case "builtin":
+      nonemptyString(source.version, `${field}.version`);
+      digest(source.digest, `${field}.digest`);
+      break;
     case "github": {
       const repo = string(source.repo, `${field}.repo`);
       if (
@@ -199,6 +203,9 @@ const parseLockfile = (value: unknown): Lockfile => {
         }
       }
       source = entrySource(entry.source, `${field}.source`);
+      if (source.kind === "builtin" && entry.type !== "mcp") {
+        invalid(`${field}.source.kind`, "can be builtin only for MCP servers");
+      }
     }
 
     const pathKey = lock.version === 1 ? "sourcePath" : "installedPath";

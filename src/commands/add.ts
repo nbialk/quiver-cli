@@ -1,10 +1,10 @@
 import type { CliOptions } from "../cli.js";
-import { loadCatalog } from "../catalog/discover.js";
-import { readPack, readSkillReferences } from "../catalog/index.js";
-import { resolveCatalog } from "../catalog/resolve.js";
+import { readPack } from "../catalog/index.js";
 import { readLockfile, requireV2Lockfile } from "../lockfile/io.js";
 import { PROVIDERS } from "../lockfile/schema.js";
+import { setupSummary } from "../mcp/setup.js";
 import { installedBinaries, prepareBinaries } from "../plugins/manage.js";
+import { disabledMcpServers } from "../providers/local-config.js";
 import { writeProviders } from "../providers/write.js";
 import {
   prepareCatalogEntry,
@@ -13,9 +13,10 @@ import {
   type PreparedEntry,
 } from "../sources/entry.js";
 import * as ui from "../ui/prompts.js";
+import { choices, remaining } from "./choices.js";
 import { installPreparedEntry, validateAdditions } from "./install.js";
 import { inspectLocalEntries } from "./locksync.js";
-import { selectFromCatalog, type SelectableCatalog } from "./select.js";
+import { selectFromCatalog } from "./select.js";
 
 export const add = async (options: CliOptions): Promise<void> => {
   const lock = readLockfile(options.targetRoot);
@@ -56,21 +57,14 @@ export const add = async (options: CliOptions): Promise<void> => {
   } else if (input && Object.hasOwn(lock.entries, input)) {
     alreadyInstalled.push(input);
   } else {
-    const source = await resolveCatalog(lock.catalog.source);
-    const catalog = loadCatalog(source);
-    const references = readSkillReferences(source.root, catalog);
+    const { source, catalog, references } = await choices(lock.catalog.source, input?.startsWith("mcp:"));
     let ids: string[];
     if (input) {
       const requested = input.startsWith("pack:") ? readPack(source.root, input.slice(5)) : [input];
       ids = requested.map(id => resolveCatalogId(id, catalog, references));
     } else {
       const providers = lock.providers?.length ? lock.providers : [...PROVIDERS];
-      const available: SelectableCatalog = {
-        skills: [...catalog.skills, ...references].filter(({ name }) => !Object.hasOwn(lock.entries, `skill:${name}`)),
-        commands: catalog.commands.filter(({ name }) => !Object.hasOwn(lock.entries, `command:${name}`)),
-        mcp: catalog.mcp.filter(({ name }) => !Object.hasOwn(lock.entries, `mcp:${name}`)),
-        plugins: catalog.plugins.filter(({ name, provider }) => !Object.hasOwn(lock.entries, `plugin:${name}`) && providers.includes(provider)),
-      };
+      const available = remaining(options.targetRoot, lock, catalog, references);
       const selection = await selectFromCatalog(available, { interactive: !options.all, providers });
       ids = [
         ...selection.skills.map((name) => `skill:${name}`),
@@ -99,5 +93,15 @@ export const add = async (options: CliOptions): Promise<void> => {
     if (added.length) await ui.success(`Added ${added.join(", ")}.`);
     for (const { command, version, github } of binaries) await ui.info(`Installed ${command} ${version} from ${github}.`);
     if (alreadyInstalled.length) await ui.info(`Already installed: ${alreadyInstalled.join(", ")}.`);
+    const ids = [...added, ...alreadyInstalled].filter(id => id.startsWith("mcp:"));
+    if (ids.length) {
+      const { catalog } = inspectLocalEntries(options.targetRoot, lock);
+      const disabled = disabledMcpServers(options.targetRoot);
+      for (const { name, server } of catalog.mcp.filter(m => ids.includes(`mcp:${m.name}`))) {
+        await ui.info(disabled.has(name)
+          ? `Disabled locally. Run: quiver-cli enable mcp:${name}`
+          : setupSummary(name, server, lock.providers?.length ? lock.providers : PROVIDERS));
+      }
+    }
   }
 };

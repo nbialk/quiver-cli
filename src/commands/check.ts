@@ -12,12 +12,13 @@ import { diffSnapshots, isEmptyDiff, type ToolDiff } from "../mcp/diff.js";
 import { introspect } from "../mcp/introspect.js";
 import { findOpencodeToken } from "../mcp/opencode-auth.js";
 import { readOpencodeStatuses } from "../mcp/opencode-status.js";
+import { canUseOAuth } from "../mcp/setup.js";
 import { toSnapshot } from "../mcp/snapshot.js";
 import { assertSafeMutationPath } from "../path.js";
 import { checkDependency, type DependencyReport } from "../plugins/check.js";
 import { disabledMcpServers } from "../providers/local-config.js";
 import { checkProviders } from "../providers/write.js";
-import { interpolateEnvVars, loadEnvLocal } from "../secrets/interpolate.js";
+import { collectEnvVars, interpolateEnvVars, loadEnvLocal } from "../secrets/interpolate.js";
 import * as ui from "../ui/prompts.js";
 import { formatCheck, verboseChecks } from "./check-report.js";
 import {
@@ -104,7 +105,7 @@ const runCheck = async (options: CliOptions, progress: ui.Progress): Promise<voi
   }
 
   const initialLockDigest = options.accept ? jsonDigest(lock) : null;
-  loadEnvLocal(options.targetRoot);
+  const env = loadEnvLocal(options.targetRoot);
   let local;
   try {
     progress.update("Checking local files…");
@@ -210,12 +211,21 @@ const runCheck = async (options: CliOptions, progress: ui.Progress): Promise<voi
     }
 
     progress.update(`Checking tools… ${id}`);
-    const server = interpolateEnvVars(catMcp.server);
+    const missingEnv = collectEnvVars(catMcp.server).filter(name => !(process.env[name] ?? env[name])?.trim());
+    if (missingEnv.length) {
+      resetChangedBaseline();
+      recordMcp({
+        id, status: "skipped", baseline, intentional: false,
+        reason: `Missing environment: ${missingEnv.join(", ")}. Setup: quiver-cli connect ${id}`,
+      });
+      continue;
+    }
+    const server = interpolateEnvVars(catMcp.server, env);
     // OAuth-protected HTTP servers: reuse opencode's access token (read-only).
-    const cred =
-      server.transport === "http"
-        ? findOpencodeToken(p.name, server.url)
-        : ({ status: "none" } as const);
+    const usesOAuth = canUseOAuth(p.name, server);
+    const cred = usesOAuth
+      ? server.oauth ? findOpencodeToken(p.name, server.url, true) : findOpencodeToken(p.name, server.url)
+      : ({ status: "none" } as const);
     let res;
     try {
       res = await introspect(server, {
@@ -247,7 +257,9 @@ const runCheck = async (options: CliOptions, progress: ui.Progress): Promise<voi
       }
       resetChangedBaseline();
       if (accepting && res.authRequired) entry.authRequired = true;
-      const reason = res.authRequired ? authHint(cred.status, p.name) : res.reason;
+      const advice = usesOAuth ? authHint(cred.status, p.name)
+        : "Direct HTTP authorization rejected. Check the configured credential and header format.";
+      const reason = res.authRequired ? `${advice} Setup: quiver-cli connect ${id}` : res.reason;
       recordMcp({
         id,
         status: res.authRequired ? "skipped" : "error",
@@ -266,13 +278,7 @@ const runCheck = async (options: CliOptions, progress: ui.Progress): Promise<voi
     if (accepting) {
       entry.tools = current;
       entry.toolsFetchedAt = new Date().toISOString();
-      if (
-        cred.status !== "ok" &&
-        (server.transport === "stdio" ||
-          !Object.keys(server.headers ?? {}).some((key) => key.toLowerCase() === "authorization"))
-      ) {
-        delete entry.authRequired;
-      }
+      delete entry.authRequired;
       recordMcp({ id, status: "accepted", baseline: "present", tokens, ...(diff ? { diff } : {}) });
     } else if (!diff) {
       recordMcp({ id, status: "missing-baseline", baseline, tokens });

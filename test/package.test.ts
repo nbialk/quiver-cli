@@ -11,7 +11,7 @@ import { DEFAULT_CATALOG_SOURCE, resolveCatalog } from "../src/catalog/resolve.j
 
 const root = dirname(fileURLToPath(new URL("../package.json", import.meta.url)));
 
-it("distributes only the wrapper and build, with an external default catalog", () => {
+it("distributes only the wrapper and build, with an external skill catalog", () => {
   expect(manifest.files).toEqual(["bin", "dist"]);
   expect(manifest.bin).toEqual({ "quiver-cli": "bin/quiver-cli.mjs" });
   expect(DEFAULT_CATALOG_SOURCE).toBe("github:nbialk/quiver-catalog");
@@ -79,7 +79,8 @@ describe("package smoke", () => {
       join(packageDir, manifest.bin["quiver-cli"]), ...args, "--json",
     ], {
       cwd: projectDir,
-      env: { ...process.env, CI: "1", QUIVER_NO_UPDATE_NOTIFIER: "1" },
+      env: { ...process.env, CI: "1", QUIVER_NO_UPDATE_NOTIFIER: "1",
+        XDG_CONFIG_HOME: join(sandbox, "config"), CLAUDE_CONFIG_DIR: join(sandbox, "claude") },
       encoding: "utf8",
       timeout: 10_000,
     });
@@ -104,5 +105,17 @@ describe("package smoke", () => {
     expect(invalid.status, invalid.stderr).toBe(2);
     expect(JSON.parse(invalid.stdout)).toMatchObject({ ok: false, error: { code: "usage" } });
     expect(readFileSync(join(projectDir, "quiver.lock"), "utf8")).toBe(lock);
+    const available = invoke("available", "--type=mcp");
+    expect(available.status, available.stderr).toBe(0);
+    expect(JSON.parse(available.stdout)).toMatchObject({ count: 15 });
+    const added = invoke("add", "mcp:linear");
+    expect(added.status, added.stderr).toBe(0);
+    expect(JSON.parse(added.stdout).added).toEqual(["mcp:linear"]);
+    const guide = invoke("connect", "linear");
+    expect(guide.status, guide.stderr).toBe(0);
+    expect(JSON.parse(guide.stdout)).toMatchObject({
+      auth: "OAuth", installed: true, providers: [{ provider: "claude", status: "configured" }],
+    });
+    expect(JSON.parse(invoke("available", "--type=mcp").stdout).count).toBe(14);
   });
 });

@@ -1,5 +1,6 @@
 import type { Catalog } from "../catalog/discover.js";
 import type { Provider } from "../lockfile/schema.js";
+import { authLabel, safeDetail } from "../mcp/setup.js";
 import { requirementLabel } from "../plugins/requirements.js";
 import * as ui from "../ui/prompts.js";
 
@@ -37,9 +38,7 @@ const serverDetail = (catalog: SelectableCatalog, name: string): string => {
   const entry = catalog.mcp.find((m) => m.name === name);
   if (!entry) return "";
   const s = entry.server;
-  return s.transport === "http"
-    ? s.url
-    : [s.command, ...(s.args ?? [])].filter(Boolean).join(" ");
+  return `${authLabel(name, s)} · ${safeDetail(name, s)}`;
 };
 
 // Interactive (or all-on) selection across the three artifact kinds.

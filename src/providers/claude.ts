@@ -3,14 +3,13 @@ import { resolve } from "node:path";
 import type { McpServer } from "../catalog/discover.js";
 import type { SelectedArtifacts } from "./selection.js";
 import type { FileOutput, ManagedDir, SymlinkOutput } from "./fsops.js";
+import { providerServers } from "./mcp.js";
 
 export interface ProviderInputs {
   targetRoot: string;
   agentsRoot: string;
   selected: SelectedArtifacts;
-  /** Already env-interpolated MCP servers, keyed by name (Claude). */
-  mcpServers: Record<string, McpServer>;
-  /** Raw MCP servers with ${VAR} placeholders intact (Codex env mapping). */
+  /** Preserve environment references until the client starts. */
   rawMcpServers: Record<string, McpServer>;
   claudeSettings: unknown;
   opencodeConfig: Record<string, unknown> | null;
@@ -25,12 +24,13 @@ export interface ProviderPlan {
 }
 
 const formatMcpJson = (servers: Record<string, McpServer>): string | null => {
-  if (Object.keys(servers).length === 0) return null;
-  return JSON.stringify({ mcpServers: servers }, null, 2) + "\n";
+  const mcpServers = providerServers(servers, "claude");
+  if (Object.keys(mcpServers).length === 0) return null;
+  return JSON.stringify({ mcpServers }, null, 2) + "\n";
 };
 
 export const planClaude = (inputs: ProviderInputs): ProviderPlan => {
-  const { targetRoot, selected, mcpServers, claudeSettings } = inputs;
+  const { targetRoot, selected, rawMcpServers, claudeSettings } = inputs;
   const files: FileOutput[] = [];
   const removeFiles: string[] = [];
 
@@ -41,7 +41,7 @@ export const planClaude = (inputs: ProviderInputs): ProviderPlan => {
     });
   }
 
-  const mcp = formatMcpJson(mcpServers);
+  const mcp = formatMcpJson(rawMcpServers);
   const mcpPath = resolve(targetRoot, ".mcp.json");
   if (mcp) files.push({ path: mcpPath, content: mcp });
   else removeFiles.push(mcpPath);

@@ -42,6 +42,14 @@ export interface LocalEntrySource {
   digest: string;
 }
 
+// MCP definitions shipped with quiver-cli track the installed CLI. No local
+// filesystem path or synthetic Git commit is needed to reproduce their origin.
+export interface BuiltinMcpSource {
+  kind: "builtin";
+  version: string;
+  digest: string;
+}
+
 export interface LegacyEntrySource {
   kind: "legacy";
   /** Unverified V1 provenance; never inferred from current catalog content. */
@@ -53,6 +61,7 @@ export interface LegacyEntrySource {
 export type EntrySource =
   | GithubEntrySource
   | LocalEntrySource
+  | BuiltinMcpSource
   | LegacyEntrySource;
 
 export interface SkillEntry {
