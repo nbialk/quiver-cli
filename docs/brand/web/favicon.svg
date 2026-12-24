@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>Quiver</title>
+  <rect width="16" height="16" rx="3.5" fill="#0D1D2E"/>
+  <path fill="#EFF8FF" d="M9.522 13.522A6.1 6.1 0 1 1 13.522 9.522L11.158 7.158A3.5 3.5 0 1 0 7.158 11.158Z"/>
+  <path fill="#2AE3D2" d="M6 6h3l2 2H8v3l-2-2Z"/>
+  <path fill="#28ADFF" d="M9 9h3l2 2h-3v3l-2-2Z"/>
+</svg>
