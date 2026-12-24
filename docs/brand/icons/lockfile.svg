@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <title>Lockfile</title>
+  <path d="M8 21H5.5A1.5 1.5 0 0 1 4 19.5v-16A1.5 1.5 0 0 1 5.5 2H14l5 5v1M14 2v5h5M8 8h2M8 12h1"/>
+  <g stroke="#009FAE">
+    <rect x="12" y="15" width="9" height="7" rx="1.25"/>
+    <path d="M14 15v-1.5a2.5 2.5 0 1 1 5 0V15"/>
+  </g>
+</svg>

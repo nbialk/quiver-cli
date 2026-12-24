@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="currentColor">
+  <title>Quiver</title>
+  <g transform="translate(1 1)">
+    <path d="M39.186 56.186A27.75 27.75 0 1 1 56.186 39.186L45.967 28.967A16 16 0 1 0 28.967 45.967Z"/>
+    <path d="M23.5 23.5h12l11 11h-12v12l-11-11Z"/>
+    <path d="M37.75 37.75h12l11 11h-12v12l-11-11Z"/>
+  </g>
+</svg>

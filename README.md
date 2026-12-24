@@ -1,4 +1,9 @@
-# quiver-cli
+<h1 id="quiver-cli">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/quiver-dark.svg">
+    <img src="docs/brand/quiver.svg" alt="quiver-cli" width="248">
+  </picture>
+</h1>
 
 Quiver V2 installs skills from direct GitHub sources, custom skills, commands,
 provider plugins and MCP servers. Each shared entry has its own source and
