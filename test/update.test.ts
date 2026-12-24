@@ -130,6 +130,8 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   for (const name of ["success", "warn", "info", "error"] as const) vi.spyOn(ui, name).mockResolvedValue();
   vi.spyOn(ui, "block").mockImplementation(() => {});
+  vi.spyOn(ui, "progress").mockResolvedValue({ update: vi.fn(), clear: vi.fn() });
+  vi.stubEnv("NO_COLOR", "1");
   vi.stubGlobal("fetch", vi.fn(() => { throw new Error("Live network is forbidden"); }));
   vi.mocked(resolveGithubDirectory).mockReset().mockImplementation(async (source) => {
     const resolved = remoteSources.get(source);
@@ -203,27 +205,36 @@ const runCheck = async (overrides: Partial<CliOptions> = {}) => {
   return JSON.parse(vi.mocked(console.log).mock.calls[0]![0] as string);
 };
 
-it("streams completed sources while the next source is still pending", async () => {
+it.each([false, true])("keeps live source progress and streams completed rows only with --verbose (verbose=%s)", async (verbose) => {
   await setupRemote(REMOTE, "alpha");
   const second = "github:acme/other/skills/demo#main";
   await setupRemote(second, "beta");
+  await sync(options());
+  vi.mocked(ui.block).mockClear();
   let release!: (result: ResolvedGithubDirectory) => void;
   vi.mocked(resolveGithubDirectory)
     .mockResolvedValueOnce(remoteSources.get(REMOTE)!)
     .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
-  const pending = check(options({ json: false }));
+  const progress = { update: vi.fn(), clear: vi.fn() };
+  vi.mocked(ui.progress).mockResolvedValueOnce(progress);
+  const pending = check(options({ json: false, verbose }));
   await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+  expect(progress.update).toHaveBeenLastCalledWith("Checking sources… 2/2 · skill:beta");
   const during = vi.mocked(ui.block).mock.calls.flatMap(([lines]) => lines).join("\n");
-  expect(during).toContain("skill:alpha");
-  expect(during).toContain("Source up to date");
-  expect(during).not.toContain("skill:beta");
-  expect(during).not.toContain("Source updates: 0 available");
+  if (verbose) expect(during).toContain("✔ skill:alpha  Source up to date");
+  else expect(during).toBe("");
+  expect(during).not.toMatch(/skill:beta|Check passed/);
   release(remoteSources.get(second)!);
   await pending;
   const final = vi.mocked(ui.block).mock.calls.flatMap(([lines]) => lines).join("\n");
-  expect(final.match(/skill:alpha/g)).toHaveLength(1);
-  expect(final.match(/skill:beta/g)).toHaveLength(1);
-  expect(final).toContain("Source updates: 0 available · 2 up to date");
+  if (verbose) {
+    expect(final.match(/skill:alpha/g)).toHaveLength(1);
+    expect(final.match(/skill:beta/g)).toHaveLength(1);
+    expect(final).toContain("Source up to date\n\n✔ Check passed · 2 skills · No drift detected");
+  } else {
+    expect(final).toBe("✔ Check passed · 2 entries · No drift detected");
+  }
+  expect(progress.clear).toHaveBeenCalled();
 });
 
 describe("combined check source updates", () => {
@@ -276,6 +287,11 @@ describe("combined check source updates", () => {
       id: "skill:demo", status: upstreamChanged ? "update-available" : "up-to-date",
       localChanges: true, blocked: upstreamChanged,
     }] });
+    vi.mocked(ui.block).mockClear();
+    await check(options({ json: false }));
+    const text = vi.mocked(ui.block).mock.calls[0]![0].join("\n");
+    if (upstreamChanged) expect(text).toContain("↑ skill:demo  Source update blocked by local changes");
+    else expect(text).toBe("✔ Check passed · 1 entry · No drift detected");
     expect(snapshot(repoDir)).toEqual(before);
     expect(process.exitCode).toBe(0);
   });
@@ -346,6 +362,11 @@ describe("combined check source updates", () => {
     writeLockfile(repoDir, lock);
     await sync(options());
     expect(await runCheck()).toMatchObject({ ok: true, complete: false, status: "incomplete", sourceUpdates: [{ status: "legacy" }] });
+    vi.mocked(ui.block).mockClear();
+    await check(options({ json: false }));
+    expect(ui.block).toHaveBeenCalledExactlyOnceWith([
+      "⚠ skill:demo  Unverified legacy source", "", "Check incomplete · 1 issue",
+    ]);
     expect(resolveGithubDirectory).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(0);
   });
@@ -376,14 +397,30 @@ describe("combined check source updates", () => {
   it("renders available updates as notices alongside local consistency", async () => {
     const { sourceFile } = await setup();
     await sync(options());
+    vi.mocked(ui.block).mockClear();
     fs.writeFileSync(sourceFile, skill("v2"));
     await check(options({ json: false }));
     const output = vi.mocked(ui.block).mock.calls.flatMap(([lines]) => lines).join("\n");
-    expect(output).toContain("skill:demo   Update available");
-    expect(output).toContain("Source updates: 1 available");
-    expect(output).toContain("Run `quiver-cli update`");
-    expect(ui.success).toHaveBeenCalledWith(expect.stringContaining("no drift detected"));
+    expect(output).toBe("↑ skill:demo  Source update available\n\n✔ Check passed · 1 entry · No drift detected · 1 update");
+    await check(options({ json: false, verbose: true }));
+    expect(vi.mocked(ui.block).mock.calls.at(-1)![0].join("\n")).toContain("quiver-cli update --dry-run");
     expect(process.exitCode).toBe(0);
+  });
+
+  it("hides source hashes in a compact failure and retains the original diagnostic in --verbose", async () => {
+    await setupRemote();
+    await sync(options());
+    vi.mocked(ui.block).mockClear();
+    const reason = `Cannot download acme/skills@${NEW_SHA}: GitHub request timed out`;
+    vi.mocked(resolveGithubDirectory).mockRejectedValue(new Error(reason));
+    await check(options({ json: false }));
+    expect(ui.block).toHaveBeenCalledExactlyOnceWith([
+      "✖ skill:demo  GitHub request timed out", "", "Check incomplete · 1 issue",
+    ]);
+    vi.mocked(ui.block).mockClear();
+    await check(options({ json: false, verbose: true }));
+    expect(vi.mocked(ui.block).mock.calls.flatMap(([rows]) => rows)).toContain(`    ${reason}`);
+    expect(process.exitCode).toBe(1);
   });
 });
 
@@ -397,10 +434,11 @@ describe("update integration", () => {
     install(await prepareCatalogEntry(source, loadCatalog(source), "plugin:demo"));
 
     expect(await run()).toMatchObject({ ok: true, reports: [{ id: "plugin:demo", scope: "adapter", status: "up-to-date" }] });
-    await update(options({ json: false }));
+    await update(options({ json: false, verbose: true }));
     const output = vi.mocked(ui.block).mock.calls.flatMap(([lines]) => lines).join("\n");
-    expect(output).toContain("plugin:demo   Adapter: Up to date");
-    expect(output).toContain("external dependency versions are reported separately");
+    expect(output).toContain("✔ plugin:demo  Adapter: Up to date");
+    expect(output).toContain("✖ plugin:demo  Binary quiver-missing-binary: missing");
+    expect(output).toContain("Executable not found in PATH");
     expect(process.exitCode).toBe(0);
   });
 
@@ -431,18 +469,20 @@ describe("update integration", () => {
 
     const output = vi.mocked(ui.block).mock.calls.flatMap(([lines]) => lines).join("\n");
     const paint = (code: number, icon: string) => colored ? `\x1b[${code}m${icon}\x1b[0m` : icon;
-    expect(output).toContain(`  ${paint(32, "✔")} skill:current    Up to date`);
-    expect(output).toContain(`  ${paint(32, "✔")} skill:demo       Updated`);
-    expect(output).toContain(`  ${paint(32, "✔")} skill:pinned     Pinned`);
-    expect(output).toContain(`  ${paint(33, "⚠")} skill:legacy-a   Legacy source`);
-    expect(output).toContain(`  ${paint(33, "⚠")} skill:modified   Local changes preserved`);
-    expect(output).toContain(`  ${paint(31, "✖")} skill:broken     Failed`);
-    expect(output).toContain("    Source unavailable: github:acme/broken/skill#main");
-    expect(output).toContain("skill:legacy-a, skill:legacy-b\n    Unverified V1 source.");
-    expect(output.match(/Select an explicit --source before updating\./g)).toHaveLength(1);
-    expect(output).toContain("Done: 1 updated · 1 up to date · 1 pinned · 3 needs attention · 1 failed");
+    expect(output).not.toMatch(/skill:current|skill:pinned/);
+    expect(output).toContain(`${paint(32, "✔")} skill:demo      Updated`);
+    expect(output).toContain(`${paint(33, "⚠")} skill:legacy-a  Unverified legacy source`);
+    expect(output).toContain(`${paint(33, "⚠")} skill:modified  Local changes preserved`);
+    expect(output).toContain(`${paint(31, "✖")} skill:broken    Source unavailable: github:acme/broken/skill#main`);
+    expect(output).toContain("Done · 1 updated · 1 source up to date · 1 pinned · 3 blocked · 1 failed");
     if (!colored) expect(output).not.toContain("\x1b[");
     expect(process.exitCode).toBe(2);
+    vi.mocked(ui.block).mockClear();
+    await update(options({ json: false, verbose: true, dryRun: true }));
+    const details = vi.mocked(ui.block).mock.calls.flatMap(([lines]) => lines).join("\n");
+    expect(details).toContain("skill:current   Up to date");
+    expect(details).toContain("skill:pinned    Pinned");
+    expect(details.match(/Select an explicit --source before updating\./g)).toHaveLength(1);
   });
 
   it("labels dry-run updates as available and preserves repository contents", async () => {
@@ -453,20 +493,34 @@ describe("update integration", () => {
     await update(options({ json: false, dryRun: true }));
 
     const output = vi.mocked(ui.block).mock.calls.flatMap(([lines]) => lines).join("\n");
-    expect(output).toContain("Checking for updates (dry run)…");
-    expect(output).toContain("Update available");
-    expect(output).toContain("Dry run: 1 update available · 0 up to date · 0 needs attention · 0 failed");
+    expect(output).toBe("↑ skill:demo  Update available\n\nDry run · 1 update available");
     expect(snapshot(repoDir)).toEqual(before);
     expect(process.exitCode).toBe(0);
   });
 
-  it("prints an empty-installation message and zero totals", async () => {
+  it("prints a single empty-installation message", async () => {
     await update(options({ json: false }));
 
     const output = vi.mocked(ui.block).mock.calls.flatMap(([lines]) => lines).join("\n");
-    expect(output).toContain("No installed entries to update.");
-    expect(output).toContain("Done: 0 updated · 0 up to date · 0 needs attention · 0 failed");
+    expect(output).toBe("Done · No installed entries to update");
     expect(process.exitCode).toBe(0);
+  });
+
+  it("keeps a failed write's complete recovery diagnostic in compact output", async () => {
+    const { sourceFile } = await setup();
+    fs.writeFileSync(sourceFile, skill("v2"));
+    const rename = fs.renameSync;
+    const reason = `Cannot commit the lockfile. Review the recovery copy under ${repoDir}/.quiver-stage-fixture`;
+    vi.spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (String(to) === join(repoDir, "quiver.lock")) throw new Error(reason);
+      rename(from, to);
+    });
+    syncBuiltinESMExports();
+    await update(options({ json: false }));
+    expect(ui.block).toHaveBeenCalledExactlyOnceWith([
+      "✖ skill:demo  Update failed", `    ${reason}`, "", "Done · 1 failed",
+    ]);
+    expect(process.exitCode).toBe(2);
   });
 
   it("dry-runs without changing any repository bytes, paths or provider links", async () => {

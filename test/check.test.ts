@@ -20,11 +20,13 @@ import { jsonDigest } from "../src/catalog/digest.js";
 import { loadCatalog, type CatalogConfig } from "../src/catalog/discover.js";
 import { commandToEntry, mcpToEntry, pluginToEntry, skillToEntry } from "../src/catalog/entries.js";
 import { authHint, check, hasCommand, summarize } from "../src/commands/check.js";
+import { checkSourceUpdates } from "../src/commands/update-plan.js";
 import * as lockfile from "../src/lockfile/io.js";
 import { introspect } from "../src/mcp/introspect.js";
 import { findOpencodeToken } from "../src/mcp/opencode-auth.js";
 import { readOpencodeStatuses } from "../src/mcp/opencode-status.js";
 import { toSnapshot } from "../src/mcp/snapshot.js";
+import * as dependencies from "../src/plugins/check.js";
 import { checkProviders, writeProviders } from "../src/providers/write.js";
 import * as ui from "../src/ui/prompts.js";
 
@@ -35,14 +37,14 @@ vi.mock("../src/mcp/introspect.js", () => ({ introspect: vi.fn() }));
 vi.mock("../src/commands/update-plan.js", () => ({ checkSourceUpdates: vi.fn(async () => []) }));
 vi.mock("../src/mcp/opencode-auth.js", () => ({ findOpencodeToken: vi.fn() }));
 vi.mock("../src/providers/write.js", () => ({ checkProviders: vi.fn(), writeProviders: vi.fn() }));
-vi.mock("../src/ui/prompts.js", () => ({
+vi.mock(import("../src/ui/prompts.js"), async (importOriginal) => ({
+  ...await importOriginal(),
   error: vi.fn(),
   warn: vi.fn(),
   info: vi.fn(),
   success: vi.fn(),
   block: vi.fn(),
   progress: vi.fn(async () => ({ update: vi.fn(), clear: vi.fn() })),
-  palette: () => ({ cyan: (text: string) => text, dim: (text: string) => text }),
 }));
 
 const TOOLS = [{ name: "search", description: "Search records", inputSchema: { type: "object" } }];
@@ -131,6 +133,7 @@ const projectState = () => {
 };
 
 const output = () => JSON.parse(vi.mocked(console.log).mock.calls.at(-1)![0] as string);
+const lines = () => vi.mocked(ui.block).mock.calls.flatMap(([block]) => block);
 
 it("shows the active MCP check before its response arrives and clears progress on completion", async () => {
   setup();
@@ -139,11 +142,13 @@ it("shows the active MCP check before its response arrives and clears progress o
   let release!: (result: Awaited<ReturnType<typeof introspect>>) => void;
   vi.mocked(introspect).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
   const pending = check(options({ json: false, positionals: ["mcp:alpha"] }));
-  await vi.waitFor(() => expect(progress.update).toHaveBeenCalledWith("Checking mcp:alpha tool snapshot…"));
-  expect(ui.success).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(progress.update).toHaveBeenCalledWith("Checking tools… mcp:alpha"));
+  expect(ui.block).not.toHaveBeenCalled();
+  expect(progress.clear).not.toHaveBeenCalled();
   release({ ok: true, tools: TOOLS });
   await pending;
-  expect(ui.info).toHaveBeenCalledWith("mcp:alpha: ok");
+  expect(lines()).toEqual(["✔ Check passed · 1 entry · No drift detected"]);
+  expect(ui.info).not.toHaveBeenCalled();
   expect(progress.clear).toHaveBeenCalled();
 });
 
@@ -158,6 +163,7 @@ it("clears active progress on unexpected errors", async () => {
 
 beforeEach(() => {
   process.exitCode = 0;
+  vi.stubEnv("NO_COLOR", "1");
   vi.clearAllMocks();
   vi.mocked(checkProviders).mockReturnValue([]);
   vi.mocked(findOpencodeToken).mockReturnValue({ status: "none" });
@@ -172,10 +178,108 @@ afterEach(() => {
   expect(fetch).not.toHaveBeenCalled();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   process.exitCode = 0;
 });
 
 describe("check", () => {
+  it("shows only problems and updates, with one aligned row per finding and one summary", async () => {
+    const { root, config, lock } = setup();
+    config.plugins!.demo!.requires = ["demo"];
+    writeFileSync(join(root, "config.json"), JSON.stringify(config));
+    const plugin = loadCatalog({ source: `local:${root}`, root }).plugins[0]!;
+    lock.entries["plugin:demo"] = pluginToEntry(plugin, lock.entries["plugin:demo"]!.source);
+    const beta = lock.entries["mcp:beta"]!;
+    if (beta.type !== "mcp") throw new Error("Expected MCP fixture");
+    beta.tools = null;
+    beta.toolsFetchedAt = null;
+    lockfile.writeLockfile(repoDir, lock);
+    vi.spyOn(dependencies, "checkDependency").mockResolvedValueOnce({
+      id: "plugin:demo", command: "demo", status: "outdated", compatibility: "compatible",
+      freshness: "outdated", installedVersion: "0.50.0", latestVersion: "1.4.0",
+    });
+    vi.mocked(introspect).mockResolvedValueOnce({ ok: false, authRequired: true, reason: "401" });
+    vi.mocked(checkSourceUpdates).mockResolvedValueOnce([
+      { id: "command:demo", from: lock.entries["command:demo"]!.source, status: "error",
+        reason: `Cannot download acme/repo@${"a".repeat(40)}: GitHub request timed out` },
+      { id: "plugin:demo", from: lock.entries["plugin:demo"].source, status: "up-to-date", scope: "adapter" },
+      { id: "skill:long-name-that-should-not-affect-padding", from: lock.entries["skill:demo"]!.source, status: "up-to-date" },
+    ]);
+
+    await check(options({ json: false }));
+
+    expect(ui.block).toHaveBeenCalledTimes(1);
+    expect(lines()).toEqual([
+      "✖ command:demo  GitHub request timed out",
+      "✖ mcp:alpha     HTTP authorization rejected",
+      "✖ mcp:beta      Missing tool baseline",
+      "↑ plugin:demo   Binary update available  0.50.0 → 1.4.0",
+      "",
+      "Check incomplete · 3 issues · 1 update",
+    ]);
+    for (const log of [ui.info, ui.success, ui.warn, ui.error, console.log]) expect(log).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("keeps skipped observations distinct from successful checks", async () => {
+    setup();
+    await check(options({ json: false, offline: true }));
+    expect(lines()).toEqual(["Check incomplete · 2 MCP servers skipped · Offline"]);
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("keeps the stdio opt-in in the review hint for a missing tool baseline", async () => {
+    const { root, config, lock } = setup();
+    config.mcpServers!.alpha = { transport: "stdio", command: "quiver-fixture" };
+    writeFileSync(join(root, "config.json"), JSON.stringify(config));
+    const mcp = loadCatalog({ source: `local:${root}`, root }).mcp.find((item) => item.name === "alpha")!;
+    lock.entries["mcp:alpha"] = mcpToEntry(mcp, lock.entries["mcp:alpha"]!.source);
+    lockfile.writeLockfile(repoDir, lock);
+    await check(options({ json: false, verbose: true, introspectStdio: true, positionals: ["mcp:alpha"] }));
+    expect(lines().join("\n")).toContain("quiver-cli check mcp:alpha --accept --introspect-stdio");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("reports unreadable content once, even if it also prevents a source lookup and acceptance", async () => {
+    const { root, lock } = setup();
+    rmSync(join(root, "commands/demo.md"));
+    vi.mocked(checkSourceUpdates).mockResolvedValueOnce([
+      { id: "command:demo", from: lock.entries["command:demo"]!.source, status: "error", reason: "command:demo: ENOENT" },
+    ]);
+    await check(options({ json: false, all: true, accept: true }));
+    expect(lines()).toEqual([
+      "✖ command:demo  Missing local entry", "",
+      "Check incomplete · 1 issue · Acceptance blocked · No baselines changed",
+    ]);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("keeps description drift visible and sends the full comparison and review command to verbose output", async () => {
+    setup();
+    vi.mocked(introspect).mockResolvedValue({ ok: true, tools: [{ ...TOOLS[0]!, description: "Changed instructions" }] });
+    const args = options({ json: false, positionals: ["mcp:alpha"] });
+    await check(args);
+    expect(lines()).toEqual([
+      "✖ mcp:alpha  Tool description changed (possible poisoning)", "", "Drift detected · 1 issue",
+    ]);
+    vi.mocked(ui.block).mockClear();
+    await check({ ...args, verbose: true });
+    const text = lines().join("\n");
+    expect(text).toContain("before: Search records");
+    expect(text).toContain("after:  Changed instructions");
+    expect(text).toContain("quiver-cli check mcp:alpha --accept");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("keeps --json --verbose free of progress and human output", async () => {
+    setup();
+    await check(options({ verbose: true }));
+    expect(ui.progress).toHaveBeenCalledWith(false);
+    expect(ui.block).not.toHaveBeenCalled();
+    expect(console.log).toHaveBeenCalledTimes(1);
+    expect(output()).toMatchObject({ ok: true, complete: true, status: "ok" });
+  });
+
   it("reports local content drift without changing any project files or in-memory metadata", async () => {
     const { root, lock } = setup();
     writeFileSync(join(root, "skills/demo/SKILL.md"), "---\nname: demo\ndescription: Changed\n---\nLocal skill\n");
@@ -292,6 +396,15 @@ describe("check", () => {
       expect(report.reason).toContain("endpoint is unverified");
     }
     expect(report.reason).not.toMatch(/sign in|mcp auth/);
+    await check(options({ json: false, positionals: ["mcp:alpha"], opencodeStatus: true }));
+    const text = lines().join("\n");
+    expect(text).toContain(status ? `OpenCode: ${status} (endpoint unverified)` : "No OpenCode status");
+    expect(text).toContain("Check incomplete");
+    expect(text).not.toMatch(/Check passed|--accept|mcp auth/);
+    vi.mocked(ui.block).mockClear();
+    await check(options({ json: false, verbose: true, positionals: ["mcp:alpha"], opencodeStatus: true }));
+    expect(lines().join("\n")).toContain("same-named OpenCode entry");
+    expect(lines().join("\n")).not.toMatch(/--accept|mcp auth/);
     expect(lockfile.readLockfile(repoDir)!.entries["mcp:alpha"]).toEqual(prior);
   });
 
@@ -326,8 +439,11 @@ describe("check", () => {
     expect(process.exitCode).toBe(1);
 
     await check(options({ positionals: ["mcp:alpha"], json: false }));
-    expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining("quiver-cli check mcp:alpha --accept"));
-    expect(ui.success).not.toHaveBeenCalled();
+    expect(lines()).toEqual(["✖ mcp:alpha  Missing tool baseline", "", "Check incomplete · 1 issue"]);
+    vi.mocked(ui.block).mockClear();
+    await check(options({ positionals: ["mcp:alpha"], json: false, verbose: true }));
+    expect(lines().join("\n")).toContain("quiver-cli check mcp:alpha --accept");
+    expect(lines().join("\n")).not.toContain("Check passed");
   });
 
   it.each([undefined, true])("does not persist observed auth failures (previous flag: %s)", async (authRequired) => {
@@ -346,6 +462,17 @@ describe("check", () => {
     expect(projectState()).toEqual(before);
     expect(readOpencodeStatuses).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
+  });
+
+  it("shows a single authorization failure with version-specific instructions in verbose mode", async () => {
+    setup();
+    vi.mocked(introspect).mockResolvedValue({ ok: false, reason: "401", authRequired: true });
+    await check(options({ json: false, verbose: true, positionals: ["mcp:alpha"] }));
+    const text = lines().join("\n");
+    expect(text.match(/HTTP authorization rejected/g)).toHaveLength(1);
+    expect(text).toContain("--opencode-status");
+    expect(text).toContain("opencode mcp auth alpha");
+    expect(text).not.toContain("Check passed");
   });
 
   it("calculates missing token estimates transiently and leaves existing auth/timestamps untouched", async () => {
@@ -740,8 +867,10 @@ describe("check", () => {
     process.exitCode = 0;
     await check(options({ positionals: ["command:demo"], accept: true, json: false }));
     expect(process.exitCode).toBe(1);
-    expect(ui.success).not.toHaveBeenCalled();
-    expect(ui.block).toHaveBeenCalledWith(expect.arrayContaining([expect.stringContaining("quiver-cli sync")]));
+    expect(lines()).toEqual([
+      "✖ providers  1 file out of sync · quiver-cli sync", "",
+      "Drift detected · 1 issue · 1 local baseline accepted",
+    ]);
   });
 });
 

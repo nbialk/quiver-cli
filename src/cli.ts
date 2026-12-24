@@ -57,8 +57,8 @@ Options:
   --empty              Initialize without a catalog or network access (init)
   --json               Machine-readable output (init, add, update, check,
                        migrate, list, inspect, help, version)
-  -V, --verbose        Show full tool lists and description diffs (check);
-                       full tool descriptions (inspect); source details (list)
+  -V, --verbose        Show individual results and diagnostics (check, update),
+                       changed paths (sync), descriptions (inspect) or sources (list)
   --accept             Accept local baselines; requires an id or --all (check)
   --offline            Skip network checks; still check local plugin versions (check)
   --dry-run            Report what would change without writing (update, migrate)
@@ -103,9 +103,9 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   remove: ["--force"],
   enable: [],
   disable: [],
-  sync: [],
+  sync: ["--verbose"],
   providers: ["--providers", "--yes"],
-  update: ["--force", "--yes", "--json", "--dry-run", "--source"],
+  update: ["--force", "--yes", "--json", "--dry-run", "--source", "--verbose"],
   list: ["--json", "--verbose"],
   inspect: ["--json", "--verbose"],
   check: ["--all", "--json", "--verbose", "--accept", "--offline", "--introspect-stdio", "--opencode-status"],

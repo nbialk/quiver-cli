@@ -107,7 +107,8 @@ evidence that an entry is up to date.
 
 `sync` reads installed `.agents/` content and regenerates provider files. It
 does not fetch sources, advance pins or accept changed lockfile digests. A fresh
-clone can use its committed local files without reaching the catalog.
+clone can use its committed local files without reaching the catalog. Use
+`sync --verbose` to list generated, linked and removed paths.
 
 Normal `check` is project-read-only. It compares content/config digests, provider
 files, plugin binary requirements and observed MCP tool descriptions/schemas
@@ -116,6 +117,18 @@ It also checks every selected skill, command, plugin adapter and MCP definition
 against its recorded source, and queries configured external dependency releases.
 This uses the same source comparison as `update --dry-run`, without applying
 updates or advancing source pins. Source fetches may populate the download cache.
+
+`check` shows problems and available updates, followed by one summary. A clean
+run takes one line. Terminal progress disappears when the check finishes.
+Use `check --verbose` (`-V`) for individual results as they arrive, full
+diagnostics, tool changes and suggested commands. Use `--json` for scripts.
+
+```text
+✖ mcp:docs    Missing tool baseline
+↑ plugin:rtk  Binary update available  0.50.0 → 1.4.0
+
+Check incomplete · 1 issue · 1 update
+```
 
 Local integrity and source freshness are independent: an unchanged installation
 can have an update available, and a customized entry can have an upstream update
@@ -182,6 +195,7 @@ Use `quiver-cli check` for a combined installation health and update report.
 `update [id]` resolves each installed entry's recorded source independently.
 Without an ID it considers all installed entries. A dry run writes nothing in
 the project, including the lockfile or provider files; it may populate caches.
+Use `update --verbose` to also list unchanged and pinned entries.
 
 Local edits, including previously accepted customizations, are preserved unless
 you approve discarding them with `--force`. This is destructive content approval,
@@ -286,7 +300,7 @@ Strings such as `"requires": ["rtk"]` still perform only presence checks.
 Both forms are preserved in the lockfile, and `list` displays minimum versions.
 
 ```bash
-quiver-cli check plugin:rtk --offline       # installed version + minimum, no release lookup
+quiver-cli check plugin:rtk --offline -V    # installed version + minimum, no release lookup
 quiver-cli check plugin:rtk                 # also compare against the latest GitHub release
 quiver-cli check --json
 ```
@@ -294,7 +308,7 @@ quiver-cli check --json
 Normal `check` queries GitHub's latest published full release for configured
 repositories. `--offline` skips release and source lookups while still running
 configured local version probes. No extra update-check flag is needed.
-Quiver reports missing, incompatible, outdated, present/compatible and unknown
+`check --verbose` reports missing, incompatible, outdated, present/compatible and unknown
 states with installed and latest versions when available. A dependency marked
 outdated can still meet its configured minimum. Missing or incompatible binaries,
 failed version probes, and failed configured release lookups make `check` exit
