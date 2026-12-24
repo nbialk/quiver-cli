@@ -7,6 +7,7 @@ import { fileDigest } from "../catalog/digest.js";
 import { loadCatalog, type Catalog } from "../catalog/discover.js";
 import { commandToEntry, mcpToEntry, pluginToEntry, skillToEntry } from "../catalog/entries.js";
 import type { SkillReference } from "../catalog/index.js";
+import { assertSharedCatalog } from "../catalog/personal.js";
 import type { ResolvedCatalog } from "../catalog/resolve.js";
 import { isCommitSha } from "../github/api.js";
 import { parseEntryId, type EntrySource, type LockEntry } from "../lockfile/schema.js";
@@ -47,6 +48,7 @@ const sourcePath = (root: string, path: string): string => {
 const resolveDirectory = async (spec: string): Promise<ResolvedCatalog> => {
   if (spec.startsWith("github:")) return resolveGithubDirectory(spec);
   const root = localRoot(spec);
+  assertSharedCatalog(root);
   sourcePath(root, "");
   if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error(`Source directory not found: ${root}`);

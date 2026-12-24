@@ -1,6 +1,7 @@
 import { lstatSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertSharedCatalog } from "./personal.js";
 
 // dist/cli.js -> package root is one level up from dist/.
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -41,6 +42,7 @@ export const resolveCatalog = async (
       );
     }
     const root = resolve(spec);
+    assertSharedCatalog(root);
     if (!lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) {
       throw new Error(`Catalog not found at ${root} (source: ${source}).`);
     }

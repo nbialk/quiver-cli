@@ -17,6 +17,7 @@ export interface CliOptions {
   dryRun: boolean;
   introspectStdio: boolean;
   opencodeStatus?: boolean;
+  personal?: boolean;
   entryType?: EntryType;
   verify?: boolean;
   /** From --providers=a,b - validated by the consuming command. */
@@ -60,7 +61,7 @@ Options:
   -y, --yes            Confirm defaults, not selection of all entries
   --empty              Initialize without a catalog or network access (init)
   --json               Machine-readable output (init, add, update, check, available,
-                       connect, migrate, list, inspect, help, version)
+                       connect, migrate, list, inspect, remove --personal, help, version)
   -V, --verbose        Show individual results and diagnostics (check, update),
                        paths (sync), descriptions (inspect), sources (list)
                        or individual commands (available)
@@ -70,6 +71,7 @@ Options:
   --providers=a,b      Generate configs only for these tools (init, providers)
   --catalog=<source>   Catalog source for init (e.g. github:owner/repo[/path][#ref])
   --type=<type>        Filter available by skill, command, mcp or plugin
+  --personal           Only personal MCPs (available, add, list, connect, remove)
   --verify             Contact an installed HTTP MCP to verify tools/list (connect)
   --source=<source>    Retarget one installed entry (update <id> only);
                        builtin (MCP), github:owner/repo[/path][#ref] or local:/absolute/path
@@ -96,6 +98,7 @@ const KNOWN_FLAGS = new Set([
   "--dry-run",
   "--introspect-stdio",
   "--opencode-status",
+  "--personal",
   "--verify",
 ]);
 
@@ -107,16 +110,16 @@ const FLAG_ALIASES: Record<string, string> = {
 const KNOWN_VALUE_FLAGS = new Set(["--providers", "--catalog", "--source", "--name", "--type"]);
 const COMMAND_FLAGS: Record<string, string[]> = {
   init: ["--all", "--yes", "--empty", "--json", "--providers", "--catalog"],
-  add: ["--all", "--yes", "--json", "--name"],
-  remove: ["--force"],
+  add: ["--all", "--yes", "--json", "--name", "--personal"],
+  remove: ["--force", "--personal", "--json"],
   enable: [],
   disable: [],
   sync: ["--verbose"],
   providers: ["--providers", "--yes"],
   update: ["--force", "--yes", "--json", "--dry-run", "--source", "--verbose"],
-  list: ["--json", "--verbose"],
-  available: ["--type", "--json", "--verbose"],
-  connect: ["--json", "--verify", "--opencode-status"],
+  list: ["--json", "--verbose", "--personal"],
+  available: ["--type", "--json", "--personal", "--verbose"],
+  connect: ["--personal", "--json", "--verify", "--opencode-status"],
   inspect: ["--json", "--verbose"],
   check: ["--all", "--json", "--verbose", "--accept", "--offline", "--introspect-stdio", "--opencode-status"],
   migrate: ["--json", "--dry-run"],
@@ -189,6 +192,7 @@ export const parse = (
   options.offline = flags.has("--offline");
   options.dryRun = flags.has("--dry-run");
   options.opencodeStatus = flags.has("--opencode-status");
+  options.personal = flags.has("--personal");
   options.verify = flags.has("--verify");
   options.introspectStdio = flags.has("--introspect-stdio");
   options.catalog = flags.get("--catalog") ?? null;
@@ -207,6 +211,9 @@ export const parse = (
     }
   }
   const count = options.positionals.length;
+  if (command === "remove" && options.json && !options.personal) {
+    throw cliError("usage", "remove --json requires --personal.");
+  }
   const required = ["remove", "enable", "disable", "inspect", "connect"].includes(command);
   const optional = ["add", "update", "check", "providers"].includes(command);
   if ((required && count !== 1) || (optional && count > 1) || (!required && !optional && count)) {
@@ -218,6 +225,13 @@ export const parse = (
       throw cliError("usage", "--type must be skill, command, mcp or plugin.");
     }
     options.entryType = type;
+  }
+  if (options.personal) {
+    if (type && type !== "mcp") throw cliError("usage", "--personal only supports MCP servers.");
+    if (["add", "remove"].includes(command) &&
+        (count !== 1 || options.all || options.force || options.name || !options.positionals[0]?.startsWith("mcp:"))) {
+      throw cliError("usage", `Use quiver-cli ${command} mcp:<name> --personal for a single MCP server.`);
+    }
   }
   if (options.providers) {
     if (options.providers.some((p) => !isProvider(p)) || new Set(options.providers).size !== options.providers.length) {
@@ -311,6 +325,10 @@ export const run = async (): Promise<void> => {
     if (command === "connect") {
       const { connect } = await import("./commands/connect.js");
       return await connect(options);
+    }
+    if (options.personal) {
+      const { personal } = await import("./commands/personal.js");
+      return await personal(command, options);
     }
     if (command !== "init") {
       const lock = readLockfile(options.targetRoot);

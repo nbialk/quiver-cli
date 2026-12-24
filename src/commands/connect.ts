@@ -1,5 +1,6 @@
 import { builtinMcps, matchingPreset } from "../catalog/builtin.js";
 import type { McpServer } from "../catalog/discover.js";
+import { personalCatalog, personalSelection } from "../catalog/personal.js";
 import { DEFAULT_CATALOG_SOURCE } from "../catalog/resolve.js";
 import type { CliOptions } from "../cli.js";
 import { readLockfile } from "../lockfile/io.js";
@@ -36,21 +37,23 @@ const verifyHttp = async (root: string, name: string, server: McpServer, useOpen
 };
 
 export const connect = async (options: CliOptions): Promise<void> => {
-  const { targetRoot: root } = options;
+  const { targetRoot: root, personal } = options;
   const name = options.positionals[0]!.replace(/^mcp:/, "");
   const id = `mcp:${name}`;
   if (!parseEntryId(id)) throw new Error("Expected an MCP name or mcp:<name>.");
+  const suffix = personal ? " --personal" : "";
   const lock = readLockfile(root);
   const providers = lock?.providers?.length ? lock.providers : [...PROVIDERS];
-  const entry = lock?.entries[id];
-  const installed = lock && entry ? inspectLocalEntries(root, { ...lock, entries: { [id]: entry } }).catalog.mcp[0] : undefined;
+  const entry = personal ? undefined : lock?.entries[id];
+  const installed = personal ? personalSelection(root).find(item => item.name === name)
+    : lock && entry ? inspectLocalEntries(root, { ...lock, entries: { [id]: entry } }).catalog.mcp[0] : undefined;
   if (entry && !installed) throw new Error(`Restore the ${id} definition in .agents/config.json before connecting.`);
   const locator = lock?.catalog.source ?? DEFAULT_CATALOG_SOURCE;
-  const item = installed ?? (await choices(locator, true)).catalog.mcp
+  const item = installed ?? (personal ? personalCatalog() : (await choices(locator, true)).catalog.mcp)
     .find(candidate => candidate.name === name);
-  if (!item) throw new Error(`Unknown MCP. Run \`quiver-cli available --type=mcp\`.`);
+  if (!item) throw new Error(`Unknown MCP. Run \`quiver-cli available --type=mcp${suffix}\`.`);
   const server = item.server;
-  const enabled = !!installed && !disabledMcpServers(root).has(name);
+  const enabled = !!installed && (personal || !disabledMcpServers(root).has(name));
   const preset = matchingPreset(name, server);
   const auth = authLabel(name, server);
   const method = authMethod(name, server);
@@ -67,10 +70,10 @@ export const connect = async (options: CliOptions): Promise<void> => {
   if (!lock) steps.push({ state: optional ? "info" : "todo", text: "Initialize this project: quiver-cli init --empty" });
   if (!installed) steps.push({
     state: optional ? "info" : "todo",
-    text: `${optional ? "Optional project setup" : "Install"}: quiver-cli add ${id}`,
+    text: `${optional ? "Optional project setup" : "Install"}: quiver-cli add ${id}${suffix}`,
   });
   else {
-    steps.push({ state: "done", text: "Installed in this project" });
+    steps.push({ state: "done", text: personal ? "Added locally for this project" : "Installed in this project" });
     if (!enabled) steps.push({ state: "todo", text: `Disabled locally. Run: quiver-cli enable ${id}` });
   }
   if (entry?.type === "mcp") {
@@ -127,12 +130,12 @@ export const connect = async (options: CliOptions): Promise<void> => {
   } else if (verification.status === "missing-environment") {
     steps.push({ state: "todo", text: "Supply missing variables to Quiver in the shell or .env.local before verifying." });
   } else if (enabled && server.transport === "http") {
-    steps.push({ state: "info", text: `Live status unknown. Test direct access: quiver-cli connect ${id} --verify` });
+    steps.push({ state: "info", text: `Live status unknown. Test direct access: quiver-cli connect ${id}${suffix} --verify` });
   } else if (enabled) {
     steps.push({ state: "info", text: "Direct verification is for HTTP only. Check this local server in your client." });
   }
   if (!observation && canObserve) {
-    steps.push({ state: "info", text: `Check OpenCode: quiver-cli connect ${id} --opencode-status (may start plugins and servers)` });
+    steps.push({ state: "info", text: `Check OpenCode: quiver-cli connect ${id}${suffix} --opencode-status (may start plugins and servers)` });
   }
   if (!installed || enabled) {
     for (const { provider, status } of configs) {
@@ -155,7 +158,7 @@ export const connect = async (options: CliOptions): Promise<void> => {
   }
   const ok = (!options.verify || verified) && (!options.opencodeStatus || !!observation?.sameNameStatus);
   const report = {
-    ok, id, installed: !!installed, enabled, transport: server.transport,
+    ok, id, personal: !!personal, installed: !!installed, enabled, transport: server.transport,
     auth, authMethod: method, detail: safeDetail(name, server), docs: preset?.docs, providers: configs, verification,
     ...(observation ? { opencodeStatus: observation } : {}), steps,
   };
@@ -164,7 +167,7 @@ export const connect = async (options: CliOptions): Promise<void> => {
     const c = ui.palette();
     const markers = { done: c.green("✔"), todo: c.yellow("→"), info: c.dim("·") };
     ui.block([
-      `${c.bold(id)} · ${auth} · ${server.transport}`,
+      `${c.bold(id)} · ${auth} · ${server.transport}${personal ? " · personal" : ""}`,
       c.dim(report.detail), "",
       ...steps.map(step => `  ${markers[step.state]} ${step.text}`),
       ...(report.docs ? ["", `Setup guide: ${report.docs}`] : []),

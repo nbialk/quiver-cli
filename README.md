@@ -136,6 +136,35 @@ quiver-cli update mcp:context7 --source=builtin
 quiver-cli connect context7
 ```
 
+### Personal MCP catalog
+
+Put personal entries in `~/.config/quiver/catalog/config.json` (or
+`$XDG_CONFIG_HOME/quiver/catalog/config.json`). Example:
+
+```json
+{
+  "mcpServers": {
+    "my-service": { "transport": "http", "url": "https://example.org/mcp", "oauth": {} }
+  }
+}
+```
+
+```bash
+quiver-cli available --personal
+quiver-cli add mcp:my-service --personal
+quiver-cli list --personal
+quiver-cli connect my-service --personal
+quiver-cli remove mcp:my-service --personal
+```
+
+Each personal installation needs an explicit ID. `--all` never selects it.
+Quiver stores a per-worktree snapshot under the user's `quiver/projects/`
+directory and only renders it into Git-ignored provider files. This requires
+a Git worktree. Shared `.agents/config.json`, `quiver.lock` and example env
+files stay unchanged. `sync` preserves the selection. To refresh a definition,
+remove and re-add it with `--personal`. Removing it leaves the source in your
+personal catalog. Keep real credentials out of both catalogs.
+
 ## Sources And Pins
 
 Direct skill sources use `github:owner/repo[/path][#ref]`. The selected directory

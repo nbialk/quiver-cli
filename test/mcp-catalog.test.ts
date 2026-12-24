@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parse, run } from "../src/cli.js";
 import { builtinMcps } from "../src/catalog/builtin.js";
 import { validateMcpServer } from "../src/catalog/discover.js";
+import { personalCatalogRoot, personalSelection } from "../src/catalog/personal.js";
 import * as resolver from "../src/catalog/resolve.js";
 import { readLockfile, writeLockfile } from "../src/lockfile/io.js";
 import { introspect } from "../src/mcp/introspect.js";
@@ -207,7 +209,8 @@ describe("available and built-in MCP definitions", () => {
 
   it.each([
     ["available", "--type=unknown"], ["available", "--all"], ["connect"], ["connect", "one", "two"],
-    ["list", "--verify"],
+    ["available", "--personal", "--type=plugin"], ["add", "--personal", "--all"], ["init", "--personal"],
+    ["add", "skill:hello", "--personal"], ["check", "--personal"], ["list", "--verify"],
     ["update", "skill:foo", "--source=builtin"],
   ])("rejects ambiguous or unsafe flags %j", (...args) => {
     expect(() => parse(args)).toThrow();
@@ -351,5 +354,87 @@ describe("MCP connection guide", () => {
     for (const output of [await invoke("connect", "langfuse"), await invoke("inspect", "langfuse", "--json"), await invoke("list", "--json")]) {
       expect(output).not.toMatch(/user:private|token=redacted|langfuse\.com/);
     }
+  });
+});
+
+describe("personal MCPs", () => {
+  beforeEach(async () => {
+    execFileSync("git", ["init", "-q"], { cwd: project });
+    mkdirSync(personalCatalogRoot(), { recursive: true });
+    writeFileSync(join(personalCatalogRoot(), "config.json"), JSON.stringify({
+      mcpServers: { privateDemo: { transport: "http", url: "https://private.example/mcp", oauth: {} } },
+    }));
+    await init();
+  });
+
+  it("opts in per worktree, survives sync, and keeps the project lock and config unchanged", async () => {
+    const before = state();
+    expect(JSON.stringify(await result("available", "--type=mcp"))).not.toContain("privateDemo");
+    expect(await result("available", "--personal")).toMatchObject({ count: 1, mcp: [{ name: "privateDemo" }] });
+    mkdirSync(join(project, ".opencode/skills"), { recursive: true });
+    writeFileSync(join(project, ".opencode/skills/unrelated"), "local content");
+    const added = await result("add", "mcp:privateDemo", "--personal");
+    expect(added).toMatchObject({ ok: true, installed: true, changed: true });
+    expect(contents(".opencode/skills/unrelated")).toBe("local content");
+    expect((await result("add", "mcp:privateDemo", "--personal")).changed).toBe(false);
+    expect(state()).toEqual(before);
+    expect((await result("available", "--personal")).count).toBe(0);
+    expect((await result("list", "--personal")).mcp[0].name).toBe("privateDemo");
+    expect((await result("list")).mcp).toEqual([]);
+    expect((await result("connect", "privateDemo", "--personal")).installed).toBe(true);
+    expect((await result("connect", "privateDemo")).ok).toBe(false);
+    rmSync(join(project, ".mcp.json"));
+    await invoke("sync");
+    expect(state()).toEqual(before);
+    for (const path of [".mcp.json", ".codex/config.toml", "opencode.json"]) {
+      expect(contents(path)).toContain("https://private.example/mcp");
+    }
+    expect(personalSelection(dir)).toEqual([]);
+    expect((await result("remove", "mcp:privateDemo", "--personal")).installed).toBe(false);
+    expect(personalSelection(project)).toEqual([]);
+    expect(existsSync(join(project, ".mcp.json"))).toBe(false);
+    expect(state()).toEqual(before);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["tracked", "not ignored"])("refuses a provider file that is %s and rolls back the private selection", async mode => {
+    write("opencode.json", { local: "content" });
+    if (mode === "tracked") execFileSync("git", ["add", "-f", "opencode.json"], { cwd: project });
+    else writeFileSync(join(project, ".gitignore"), "");
+    const before = state();
+    expect(await result("add", "mcp:privateDemo", "--personal")).toMatchObject({
+      ok: false, error: { message: expect.stringContaining("untracked and ignored") },
+    });
+    expect(personalSelection(project)).toEqual([]);
+    expect(json("opencode.json")).toEqual({ local: "content" });
+    expect(state()).toEqual(before);
+  });
+
+  it("rejects treating the private catalog as an ordinary source", async () => {
+    await expect(resolver.resolveCatalog(`local:${personalCatalogRoot()}`)).rejects.toThrow("--personal");
+    await result("add", "mcp:linear");
+    const before = state();
+    expect((await result("update", "mcp:linear", `--source=local:${personalCatalogRoot()}`)).ok).toBe(false);
+    expect(state()).toEqual(before);
+  });
+
+  it("keeps personal catalog entries out of --all and rejects shared name collisions", async () => {
+    const root = join(dir, "public");
+    mkdirSync(root);
+    writeFileSync(join(root, "config.json"), JSON.stringify({
+      mcpServers: { publicDemo: { transport: "http", url: "https://public.example/mcp" } },
+    }));
+    const lock = readLockfile(project)!;
+    lock.catalog.source = `local:${root}`;
+    writeLockfile(project, lock);
+    expect(await result("add", "--all")).toMatchObject({ added: ["mcp:publicDemo"] });
+    expect(state().join("")).not.toContain("privateDemo");
+    expect(personalSelection(project)).toEqual([]);
+    writeFileSync(join(personalCatalogRoot(), "config.json"), JSON.stringify({
+      mcpServers: { PUBLICDEMO: { transport: "http", url: "https://private.example/mcp" } },
+    }));
+    expect((await result("available", "--personal")).count).toBe(0);
+    expect((await result("add", "mcp:PUBLICDEMO", "--personal")).ok).toBe(false);
+    expect(personalSelection(project)).toEqual([]);
   });
 });

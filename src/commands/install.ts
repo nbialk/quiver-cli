@@ -13,6 +13,7 @@ import { dirname, resolve, sep } from "node:path";
 
 import { jsonDigest } from "../catalog/digest.js";
 import { materializeCatalogEntry } from "../catalog/materialize.js";
+import { personalSelection } from "../catalog/personal.js";
 import { readLockfile, requireV2Lockfile, writeLockfile } from "../lockfile/io.js";
 import { parseEntryId, PROVIDERS, type LockEntry, type Lockfile } from "../lockfile/schema.js";
 import { assertSafeMutationPath, resolveContainedPath } from "../path.js";
@@ -50,6 +51,9 @@ export const occupiedEntries = (
     for (const name of Object.keys(definitions ?? {})) {
       occupied.set(`${type}:${name}`.toLowerCase(), `${type}:${name}`);
     }
+  }
+  for (const { name } of personalSelection(targetRoot)) {
+    occupied.set(`mcp:${name}`.toLowerCase(), "a local MCP");
   }
   if (skills) {
     const pending = [resolve(root, "skills")];

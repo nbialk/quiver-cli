@@ -2,6 +2,7 @@ import { existsSync, lstatSync } from "node:fs";
 import { basename, relative, resolve } from "node:path";
 
 import type { Catalog, McpServer } from "../catalog/discover.js";
+import { assertPrivateOutputs, personalSelection } from "../catalog/personal.js";
 import { PROVIDERS, type Lockfile, type Provider } from "../lockfile/schema.js";
 import { collectEnvVars } from "../secrets/interpolate.js";
 import type { ProviderInputs, ProviderPlan } from "./claude.js";
@@ -16,6 +17,7 @@ import {
   type SymlinkOutput,
 } from "./fsops.js";
 import { disabledMcpServers } from "./local-config.js";
+import { mcpFiles } from "./mcp.js";
 import { planOpenCode } from "./opencode.js";
 import { resolveSelection } from "./selection.js";
 
@@ -37,6 +39,7 @@ const buildPlan = (
   lock: Lockfile,
   onMissingEnv: (name: string) => void,
   onSkippedRootFile?: (name: string) => void,
+  personalOnly = false,
 ): {
   targetRoot: string;
   files: FileOutput[];
@@ -55,10 +58,19 @@ const buildPlan = (
     selected.mcp = selected.mcp.filter((m) => !disabled.has(m.name));
   }
 
+  // Only shared servers need lock entries. Personal snapshots are owned by
+  // the user and never enter materialization or shared env templates.
   const rawMcpServers: Record<string, McpServer> = {};
   for (const mcp of selected.mcp) rawMcpServers[mcp.name] = mcp.server;
   for (const name of collectEnvVars(rawMcpServers)) {
     if (!process.env[name]) onMissingEnv(name);
+  }
+  const personal = personalSelection(targetRoot);
+  for (const { name, server } of personal) {
+    if (Object.keys(catalog.config.mcpServers ?? {}).some(shared => shared.toLowerCase() === name.toLowerCase())) {
+      throw new Error("Shared and personal MCP names conflict. Review `quiver-cli list --personal`.");
+    }
+    rawMcpServers[name] = server;
   }
 
   const agentsRoot = resolve(targetRoot, ".agents");
@@ -100,6 +112,15 @@ const buildPlan = (
       );
     }
   }
+  if (personal.length || personalOnly) {
+    const paths = new Set(active.map(provider => resolve(targetRoot, mcpFiles[provider])));
+    const files = plans.flatMap(plan => plan.files).filter(file => paths.has(file.path));
+    const removeFiles = plans.flatMap(plan => plan.removeFiles).filter(path => paths.has(path) && existsSync(path));
+    assertPrivateOutputs(targetRoot, [...files.map(file => file.path), ...removeFiles]);
+    // Adding or removing a personal MCP must not clean up unrelated links,
+    // user plugins, commands, preferences or provider directories.
+    if (personalOnly) return { targetRoot, files, removeFiles, symlinks: [], removeDirs: [], managedDirs: [] };
+  }
 
   // Root discovery symlinks (AGENTS.md, CLAUDE.md) when the catalog ships
   // them. Existing real files are user content: skip and report, never replace.
@@ -125,6 +146,9 @@ const buildPlan = (
     managedDirs: plans.flatMap((p) => p.managedDirs),
   };
 };
+
+export const writePersonalProviders = (targetRoot: string, catalog: Catalog, lock: Lockfile): ApplyResult =>
+  applyOutputs(buildPlan(targetRoot, catalog, lock, () => {}, undefined, true));
 
 export const writeProviders = (
   targetRoot: string,
