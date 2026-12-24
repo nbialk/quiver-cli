@@ -10,6 +10,7 @@ import {
   type SkillEntry,
 } from "../lockfile/schema.js";
 import { formatTokens, sumTokens } from "../mcp/tokens.js";
+import { authLabel, authMethod, safeDetail } from "../mcp/setup.js";
 import { checkDependency } from "../plugins/check.js";
 import { disabledMcpServers } from "../providers/local-config.js";
 import * as ui from "../ui/prompts.js";
@@ -55,18 +56,13 @@ export const list = async (options: CliOptions): Promise<void> => {
   }
 
   // MCP server details (url/command) live in the repo catalog, not the lock.
-  const serverDetail = new Map<string, string>();
+  const servers = new Map<string, { detail: string; auth: string; authMethod: string }>();
   const skillMetadata = new Map<string, { digest: string; frontmatter: SkillEntry["frontmatter"] }>();
   if (repoCatalogExists(options.targetRoot)) {
     const { catalog } = loadRepoCatalog(options.targetRoot, lock.catalog.source);
     for (const skill of catalog.skills) skillMetadata.set(skill.name, skill);
-    for (const mcp of catalog.mcp) {
-      serverDetail.set(
-        mcp.name,
-        mcp.server.transport === "http"
-          ? mcp.server.url
-          : [mcp.server.command, ...(mcp.server.args ?? [])].join(" "),
-      );
+    for (const { name, server } of catalog.mcp) {
+      servers.set(name, { detail: safeDetail(name, server), auth: authLabel(name, server), authMethod: authMethod(name, server) });
     }
   }
 
@@ -115,10 +111,14 @@ export const list = async (options: CliOptions): Promise<void> => {
             source: entry.source,
             transport: entry.transport,
             enabled: !disabled.has(name),
-            detail: serverDetail.get(name) ?? null,
+            detail: servers.get(name)?.detail ?? null,
             toolCount: entry.tools ? Object.keys(entry.tools).length : null,
             tokenEstimate: entry.tools ? sumTokens(entry.tools) : null,
             authRequired: entry.authRequired ?? false,
+            auth: servers.get(name)?.auth ?? null,
+            authMethod: servers.get(name)?.authMethod ?? null,
+            toolsFetchedAt: entry.toolsFetchedAt,
+            connect: `quiver-cli connect mcp:${name}`,
           })),
           plugins: plugins.map(({ name, entry }) => ({
             name,
@@ -175,7 +175,6 @@ export const list = async (options: CliOptions): Promise<void> => {
   }
 
   let missingTools = false;
-  const needsAuth: string[] = [];
   if (mcp.length) {
     const nameW = Math.max(...mcp.map((e) => e.name.length));
     const toolW = Math.max(
@@ -194,8 +193,7 @@ export const list = async (options: CliOptions): Promise<void> => {
       const count = entry.tools ? Object.keys(entry.tools).length : null;
       const tokenTotal = entry.tools ? sumTokens(entry.tools) : null;
       if (count === null) {
-        if (entry.authRequired) needsAuth.push(name);
-        else missingTools = true;
+        if (!entry.authRequired) missingTools = true;
       } else if (tokenTotal === null) {
         // Snapshot predates token estimates; check backfills them.
         missingTools = true;
@@ -210,16 +208,17 @@ export const list = async (options: CliOptions): Promise<void> => {
         tokW,
         tokenTotal === null ? c.dim : c.cyan,
       );
-      const detail = serverDetail.get(name);
+      const { detail, auth: method } = servers.get(name) ?? {};
       const off = disabled.has(name) ? `  ${c.yellow("disabled")}` : "";
-      const auth = count === null && entry.authRequired ? `  ${c.yellow("requires OAuth")}` : "";
+      const auth = entry.authRequired ? `  ${c.yellow("last check required authorization")}` : "";
       lines.push(
-        `    ${name.padEnd(nameW)} ${entry.transport} · ${tools} · ${tokens}` +
+        `    ${name.padEnd(nameW)} ${entry.transport} · ${method ?? "missing config"} · ${tools} · ${tokens}` +
           (options.verbose && detail ? `  ${c.dim(detail)}` : "") +
           off + auth,
       );
       if (options.verbose) lines.push(`      ${c.dim(origin(entry.source))}`);
     }
+    lines.push(`    ${c.dim("Setup and sign-in: quiver-cli connect <name>")}`);
   }
 
   if (plugins.length) {
@@ -245,9 +244,6 @@ export const list = async (options: CliOptions): Promise<void> => {
   if (lines.length) lines.push("");
   lines.push(`  ${c.dim(`${providers.includes(",") ? "Providers" : "Provider"}: ${providers}`)}`);
   if (options.verbose) {
-    for (const name of needsAuth) {
-      lines.push(`  ${c.dim(`Check the same-named V2 entry with 'quiver-cli check mcp:${name} --opencode-status'; V1: 'opencode mcp auth ${name}'`)}`);
-    }
     if (missingTools) {
       lines.push(`  ${c.dim("Review with 'quiver-cli check', then record snapshots with 'quiver-cli check mcp:<name> --accept'")}`);
     }

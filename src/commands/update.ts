@@ -37,6 +37,9 @@ const printReports = (
       id: item.id, level, message: item.scope === "adapter" ? `Adapter: ${message}` : message,
       detail: item.status === "error" ? item.reason : undefined,
     });
+    if (!dryRun && item.id.startsWith("mcp:") && item.status === "updated" && item.contentChanged) {
+      notes.add(`Review setup and sign-in: quiver-cli connect ${item.id}`);
+    }
     if (item.reason && item.status !== "error" && verbose) notes.add(item.reason);
   }
   if (providerError) rows.push({ id: "providers", level: "error", message: "Sync failed", detail: providerError });

@@ -5,6 +5,7 @@ import type { CliOptions } from "../cli.js";
 import type { CatalogConfig } from "../catalog/discover.js";
 import { DEFAULT_CATALOG_SOURCE } from "../catalog/resolve.js";
 import { emptyLockfile, writeLockfile } from "../lockfile/io.js";
+import { setupSummary } from "../mcp/setup.js";
 import { assertSafeMutationPath } from "../path.js";
 import { resolveProviders } from "../providers/resolve.js";
 import { writeProviders } from "../providers/write.js";
@@ -102,5 +103,10 @@ export const init = async (options: CliOptions): Promise<void> => {
       await ui.warn(`Source of truth is gitignored: ${ignored.join(", ")}. Remove those .gitignore entries so fresh clones include it.`);
     }
     await ui.success(`Initialized ${installed.length} entries for ${providers.join(", ")}. Commit .agents/ and quiver.lock.`);
+    for (const item of prepared) {
+      if (item.entry.type !== "mcp") continue;
+      const { name, server } = item.catalog.mcp.find(m => item.id === `mcp:${m.name}`)!;
+      await ui.info(setupSummary(name, server, providers));
+    }
   }
 };

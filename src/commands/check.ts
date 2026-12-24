@@ -216,7 +216,7 @@ const runCheck = async (options: CliOptions, progress: ui.Progress): Promise<voi
       resetChangedBaseline();
       recordMcp({
         id, status: "skipped", baseline, intentional: false,
-        reason: `Missing environment: ${missingEnv.join(", ")}.`,
+        reason: `Missing environment: ${missingEnv.join(", ")}. Setup: quiver-cli connect ${id}`,
       });
       continue;
     }
@@ -259,7 +259,7 @@ const runCheck = async (options: CliOptions, progress: ui.Progress): Promise<voi
       if (accepting && res.authRequired) entry.authRequired = true;
       const advice = usesOAuth ? authHint(cred.status, p.name)
         : "Direct HTTP authorization rejected. Check the configured credential and header format.";
-      const reason = res.authRequired ? advice : res.reason;
+      const reason = res.authRequired ? `${advice} Setup: quiver-cli connect ${id}` : res.reason;
       recordMcp({
         id,
         status: res.authRequired ? "skipped" : "error",

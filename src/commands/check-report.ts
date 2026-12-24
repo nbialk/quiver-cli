@@ -87,10 +87,10 @@ const mcpRow = (item: McpReport, verbose: boolean, stdio = false): ReportRow => 
           : { id, level: "error", message: `HTTP auth rejected · ${observation}` };
       }
       if (item.authRequired && reason) {
-        const [message = "", hint] = reason.split(". ", 2);
+        const [message = "", ...hints] = reason.split(". ");
         return {
           id, level: "error", message: message.replace(/^Direct /, ""),
-          detail: verbose ? hint : undefined,
+          detail: verbose ? hints.join(". ") : `Setup: quiver-cli connect ${id}`,
         };
       }
       return { id, level: "error", message: reason ?? "Tool check skipped" };

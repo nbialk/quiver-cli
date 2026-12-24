@@ -54,6 +54,10 @@ try {
     }
     assert.ok(response.data.some(s => s.name === 'fixture' && s.status.status === 'connected'), JSON.stringify(response));
     assert.equal(readFileSync(marker, 'utf8'), 'discovered');
+    const guide = JSON.parse(run(process.execPath, cli, 'connect', 'fixture', '--opencode-status', '--json'));
+    assert.equal(guide.providers[0].status, 'configured');
+    assert.equal(guide.verification.status, 'not-checked');
+    assert.deepEqual(guide.opencodeStatus, { sameNameStatus: 'connected', endpointVerified: false });
   } finally {
     run('opencode', 'service', 'stop');
   }

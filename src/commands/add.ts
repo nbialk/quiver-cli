@@ -2,6 +2,8 @@ import type { CliOptions } from "../cli.js";
 import { readPack } from "../catalog/index.js";
 import { readLockfile, requireV2Lockfile } from "../lockfile/io.js";
 import { PROVIDERS } from "../lockfile/schema.js";
+import { setupSummary } from "../mcp/setup.js";
+import { disabledMcpServers } from "../providers/local-config.js";
 import { writeProviders } from "../providers/write.js";
 import {
   prepareCatalogEntry,
@@ -87,5 +89,15 @@ export const add = async (options: CliOptions): Promise<void> => {
   } else {
     if (added.length) await ui.success(`Added ${added.join(", ")}.`);
     if (alreadyInstalled.length) await ui.info(`Already installed: ${alreadyInstalled.join(", ")}.`);
+    const ids = [...added, ...alreadyInstalled].filter(id => id.startsWith("mcp:"));
+    if (ids.length) {
+      const { catalog } = inspectLocalEntries(options.targetRoot, lock);
+      const disabled = disabledMcpServers(options.targetRoot);
+      for (const { name, server } of catalog.mcp.filter(m => ids.includes(`mcp:${m.name}`))) {
+        await ui.info(disabled.has(name)
+          ? `Disabled locally. Run: quiver-cli enable mcp:${name}`
+          : setupSummary(name, server, lock.providers?.length ? lock.providers : PROVIDERS));
+      }
+    }
   }
 };

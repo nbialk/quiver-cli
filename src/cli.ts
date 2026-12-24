@@ -2,7 +2,7 @@ import { isAbsolute } from "node:path";
 import process from "node:process";
 
 import { readLockfile } from "./lockfile/io.js";
-import { isProvider, parseEntryId, type Lockfile } from "./lockfile/schema.js";
+import { isProvider, parseEntryId, type EntryType, type Lockfile } from "./lockfile/schema.js";
 import * as ui from "./ui/prompts.js";
 
 export interface CliOptions {
@@ -17,6 +17,8 @@ export interface CliOptions {
   dryRun: boolean;
   introspectStdio: boolean;
   opencodeStatus?: boolean;
+  entryType?: EntryType;
+  verify?: boolean;
   /** From --providers=a,b - validated by the consuming command. */
   providers: string[] | null;
   /** From --catalog=<source> - catalog source for init. */
@@ -43,6 +45,8 @@ Commands:
   providers [a,b]  Change which tools get configs (claude, opencode, codex)
   update [id]      Update installed entries from their own recorded sources
   list             Show installed entries, origins, and MCP tool counts
+  available        Show entries you can still add; --type=mcp for servers
+  connect <name>   Show MCP setup, sign-in instructions and verification steps
   inspect <name>   Show an MCP server's tools with descriptions and token cost
   check [id]       Check local consistency and available source/dependency updates
                    (--offline checks only local content and dependency versions)
@@ -55,20 +59,23 @@ Options:
   --all                Explicitly select everything (init, add, check)
   -y, --yes            Confirm defaults, not selection of all entries
   --empty              Initialize without a catalog or network access (init)
-  --json               Machine-readable output (init, add, update, check,
-                       migrate, list, inspect, help, version)
+  --json               Machine-readable output (init, add, update, check, available,
+                       connect, migrate, list, inspect, help, version)
   -V, --verbose        Show individual results and diagnostics (check, update),
-                       changed paths (sync), descriptions (inspect) or sources (list)
+                       paths (sync), descriptions (inspect), sources (list)
+                       or individual commands (available)
   --accept             Accept local baselines; requires an id or --all (check)
   --offline            Skip network checks; still check local plugin versions (check)
   --dry-run            Report what would change without writing (update, migrate)
   --providers=a,b      Generate configs only for these tools (init, providers)
   --catalog=<source>   Catalog source for init (e.g. github:owner/repo[/path][#ref])
+  --type=<type>        Filter available by skill, command, mcp or plugin
+  --verify             Contact an installed HTTP MCP to verify tools/list (connect)
   --source=<source>    Retarget one installed entry (update <id> only);
                        builtin (MCP), github:owner/repo[/path][#ref] or local:/absolute/path
   --name=<alias>       Set the installed name for a direct GitHub add
   --introspect-stdio   Allow introspecting stdio MCP servers (runs foreign code)
-  --opencode-status    On HTTP auth failure, query the same-named OpenCode V2 entry
+  --opencode-status    Query OpenCode V2 (connect, or check after HTTP auth failure)
                        (URL unverified; may start project plugins and MCP servers)
   -h, --help           Show help without running a command
   -v, --version        Show the quiver-cli version
@@ -89,6 +96,7 @@ const KNOWN_FLAGS = new Set([
   "--dry-run",
   "--introspect-stdio",
   "--opencode-status",
+  "--verify",
 ]);
 
 const FLAG_ALIASES: Record<string, string> = {
@@ -96,7 +104,7 @@ const FLAG_ALIASES: Record<string, string> = {
   "-y": "--yes",
   "-V": "--verbose",
 };
-const KNOWN_VALUE_FLAGS = new Set(["--providers", "--catalog", "--source", "--name"]);
+const KNOWN_VALUE_FLAGS = new Set(["--providers", "--catalog", "--source", "--name", "--type"]);
 const COMMAND_FLAGS: Record<string, string[]> = {
   init: ["--all", "--yes", "--empty", "--json", "--providers", "--catalog"],
   add: ["--all", "--yes", "--json", "--name"],
@@ -107,6 +115,8 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   providers: ["--providers", "--yes"],
   update: ["--force", "--yes", "--json", "--dry-run", "--source", "--verbose"],
   list: ["--json", "--verbose"],
+  available: ["--type", "--json", "--verbose"],
+  connect: ["--json", "--verify", "--opencode-status"],
   inspect: ["--json", "--verbose"],
   check: ["--all", "--json", "--verbose", "--accept", "--offline", "--introspect-stdio", "--opencode-status"],
   migrate: ["--json", "--dry-run"],
@@ -179,6 +189,7 @@ export const parse = (
   options.offline = flags.has("--offline");
   options.dryRun = flags.has("--dry-run");
   options.opencodeStatus = flags.has("--opencode-status");
+  options.verify = flags.has("--verify");
   options.introspectStdio = flags.has("--introspect-stdio");
   options.catalog = flags.get("--catalog") ?? null;
   options.source = flags.get("--source") ?? null;
@@ -196,10 +207,17 @@ export const parse = (
     }
   }
   const count = options.positionals.length;
-  const required = ["remove", "enable", "disable", "inspect"].includes(command);
+  const required = ["remove", "enable", "disable", "inspect", "connect"].includes(command);
   const optional = ["add", "update", "check", "providers"].includes(command);
   if ((required && count !== 1) || (optional && count > 1) || (!required && !optional && count)) {
     throw cliError("usage", `${command} takes ${required ? "exactly one" : optional ? "at most one" : "no"} positional argument.`);
+  }
+  const type = flags.get("--type");
+  if (type !== undefined) {
+    if (type !== "skill" && type !== "command" && type !== "mcp" && type !== "plugin") {
+      throw cliError("usage", "--type must be skill, command, mcp or plugin.");
+    }
+    options.entryType = type;
   }
   if (options.providers) {
     if (options.providers.some((p) => !isProvider(p)) || new Set(options.providers).size !== options.providers.length) {
@@ -286,6 +304,14 @@ export const run = async (): Promise<void> => {
       if (!guard.ok) throw cliError("unsupported-node", guard.message!);
     }
 
+    if (command === "available") {
+      const { available } = await import("./commands/available.js");
+      return await available(options);
+    }
+    if (command === "connect") {
+      const { connect } = await import("./commands/connect.js");
+      return await connect(options);
+    }
     if (command !== "init") {
       const lock = readLockfile(options.targetRoot);
       if (!lock) throw cliError("no-lockfile", "No quiver.lock found. Run `quiver-cli init` first.");

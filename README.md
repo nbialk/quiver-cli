@@ -40,8 +40,11 @@ confirms defaults, not selection of everything. Non-interactive selection needs
 existing local content and refuses to replace an existing lockfile.
 
 ```bash
+quiver-cli available                   # list remaining entries without installing
+quiver-cli available --type=mcp        # see authentication and transport
 quiver-cli add                         # browse remaining catalog entries
 quiver-cli add mcp:context7            # select one entry
+quiver-cli connect context7            # see setup progress and sign-in instructions
 quiver-cli add pack:design             # install the design workflow and /design
 quiver-cli add --all                   # explicitly select all remaining entries
 quiver-cli add github:vercel-labs/agent-skills/skills/react-best-practices --name=react-performance
@@ -59,7 +62,50 @@ to pick up new members. Update and remove individual entries by ID; packs
 have no separate lock entry. In OpenCode, use `/design` with the current
 context or `/design Review the checkout changes` for an explicit target.
 
-## Built-in authentication
+## Find and connect MCP servers
+
+`available` shows what you can still add to this project. It excludes installed
+IDs (including locally disabled servers), occupied names and plugins for
+unselected providers. Use `--type=mcp`, `--type=skill`, `--type=command` or
+`--type=plugin` to narrow the results. `--verbose` shows individual commands;
+`--json` returns `count`, `skills`, `commands`, `mcp` and `plugins`.
+
+You can browse before `init`. With the default catalog, `available --type=mcp`
+and `connect` use local definitions. The full listing can fetch the discovery
+catalog into the normal cache. Listing does not install entries, fetch referenced
+skills, execute local servers or start sign-in.
+
+```bash
+quiver-cli connect linear              # preview prerequisites
+quiver-cli add mcp:linear
+quiver-cli connect linear              # check what is configured
+quiver-cli connect linear --json       # structured steps, provider and verification states
+```
+
+`connect` is a setup guide. It distinguishes project installation, local
+disablement, generated provider configuration, matching user settings and
+past tool snapshots. `✔` marks observed steps, `→` marks actions and `·`
+adds context. `list` summarizes installed entries and `inspect` shows recorded
+tools. Sign in through the client that will use the server:
+
+| Client | Sign in |
+| --- | --- |
+| OpenCode V2 | Open `/mcps`, choose the server and sign in. |
+| Claude Code | Open `/mcp`, select the server and choose **Authenticate**. |
+| Codex | Run `codex mcp login <name>`. |
+
+Two optional checks give different evidence:
+
+- `quiver-cli connect linear --opencode-status` asks OpenCode about the same
+  name. Opening a project can start plugins and servers. The status has no
+  verified endpoint. Confirm the URL before relying on it.
+- `quiver-cli connect linear --verify` contacts the enabled project's HTTP
+  endpoint for `tools/list`. It never calls a tool or accepts a baseline.
+  A successful request verifies direct access. A 401 can also mean the MCP
+  client holds a session that Quiver cannot access. Local stdio servers
+  require the separate, explicit `check <id> --introspect-stdio` opt-in.
+
+### Built-in authentication
 
 | MCP IDs (prefix each with `mcp:`) | Connection |
 | --- | --- |
@@ -71,7 +117,8 @@ context or `/design Review the checkout changes` for an explicit target.
 | `langfuse-docs`, `excalidraw` | Public HTTP endpoints. The hosted Excalidraw service receives drawing content; interactive rendering requires MCP Apps support. |
 | `playwright` | Local `npx` server with an isolated browser profile. |
 
-OpenCode uses `GOOGLE_MCP_CLIENT_ID` / `GOOGLE_MCP_CLIENT_SECRET`
+For Google and Slack, run `connect <name>` for client-specific registration
+steps. OpenCode uses `GOOGLE_MCP_CLIENT_ID` / `GOOGLE_MCP_CLIENT_SECRET`
 or `SLACK_MCP_CLIENT_ID` / `SLACK_MCP_CLIENT_SECRET` in its environment.
 The default OpenCode scopes request read access, with loopback callbacks on
 ports 19876 and 19877 respectively. Review `oauth.scopes` before requesting
@@ -86,6 +133,7 @@ OAuth definition first:
 ```bash
 quiver-cli update mcp:context7 --source=builtin --dry-run
 quiver-cli update mcp:context7 --source=builtin
+quiver-cli connect context7
 ```
 
 ## Sources And Pins
