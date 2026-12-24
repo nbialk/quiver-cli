@@ -66,6 +66,7 @@ export const dependencyRow = (item: DependencyReport, verbose: boolean): ReportR
     const compatibility = item.compatibility === status ? "" : ` (${item.compatibility})`;
     const versions = [
       installedVersion && `Installed ${installedVersion}`,
+      item.managed && (item.lockedVersion ? `Quiver pin ${item.lockedVersion}` : "no Quiver pin"),
       minVersion && `requires >=${minVersion}${compatibility}`,
       latestVersion && `latest ${latestVersion}`,
       item.freshness === "not-checked" && installedVersion && !item.reason && "freshness not checked",
@@ -79,8 +80,15 @@ export const dependencyRow = (item: DependencyReport, verbose: boolean): ReportR
   }
   switch (status) {
     case "missing":
+      if (item.managed) {
+        const fix = item.lockedVersion ? "quiver-cli sync --install" : `quiver-cli update ${id}`;
+        return { id, level: "error", message: `${binary} missing · ${fix}` };
+      }
       return { id, level: "error", message: `${binary} missing from PATH` };
     case "incompatible": {
+      if (item.lockedVersion && item.lockedVersion !== installedVersion) {
+        return { id, level: "error", message: `${binary} ${installedVersion} · locked ${item.lockedVersion}` };
+      }
       const latest = item.freshness === "outdated" ? ` · latest ${latestVersion}` : "";
       return { id, level: "error", message: `${binary} ${installedVersion} · requires >=${minVersion}${latest}` };
     }
@@ -91,7 +99,7 @@ export const dependencyRow = (item: DependencyReport, verbose: boolean): ReportR
     default: {
       const min = minVersion ? ` (>=${minVersion})` : "";
       const version = installedVersion ? ` ${installedVersion}` : "";
-      return { id, level: "success", message: `${command}${version}${min}` };
+      return { id, level: "success", message: `${command}${version}${min}${item.managed ? " (managed)" : ""}` };
     }
   }
 };

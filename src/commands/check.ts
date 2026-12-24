@@ -150,7 +150,7 @@ const runCheck = async (options: CliOptions, progress: ui.Progress): Promise<voi
       }
       for (const requirement of cat.requires) {
         progress.update(`Checking dependencies… ${id}`);
-        const dependency = await checkDependency(id, requirement, !options.offline);
+        const dependency = await checkDependency(id, requirement, !options.offline, entry.binaries);
         pluginDependencies.push(dependency);
         verbose?.dependency(dependency);
         if (dependency.status === "missing") pluginRequirements.push({ id, command: dependency.command });

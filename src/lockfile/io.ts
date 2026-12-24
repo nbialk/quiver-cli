@@ -12,7 +12,7 @@ import {
 import { isAbsolute, resolve, win32 } from "node:path";
 
 import { assertSafeMutationPath } from "../path.js";
-import { validatePluginRequirements } from "../plugins/requirements.js";
+import { validateBinaryPins, validatePluginRequirements } from "../plugins/requirements.js";
 import {
   LOCKFILE_NAME,
   LOCKFILE_VERSION,
@@ -228,6 +228,7 @@ const parseLockfile = (value: unknown): Lockfile => {
           invalid(`${field}.provider`, 'must be "opencode"');
         }
         validatePluginRequirements(entry.requires, `${field}.requires`);
+        if (entry.binaries !== undefined) validateBinaryPins(entry.binaries, entry.requires, `${field}.binaries`);
         break;
       case "mcp":
         if (entry.transport !== "http" && entry.transport !== "stdio") {

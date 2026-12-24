@@ -169,7 +169,7 @@ const hints = (result: CheckReport): string[] => {
   if (result.sourceUpdates.some((item) => item.status === "update-available" && !item.blocked)) {
     notes.push("Preview: quiver-cli update --dry-run · Apply: quiver-cli update");
   }
-  if (result.pluginDependencies.some((dep) => dep.freshness === "outdated")) {
+  if (result.pluginDependencies.some((dep) => !dep.managed && dep.freshness === "outdated")) {
     notes.push("Update external binaries with their own installer or package manager.");
   }
   if (result.accepted.length) {
@@ -183,6 +183,10 @@ export const formatCheck = (result: CheckReport, options: Pick<CliOptions, "verb
   const c = ui.palette();
   const rows = verbose ? localRows(result, true) : compactRows(result);
   const notes = verbose ? hints(result) : [];
+  const managedUpdates = result.pluginDependencies.filter((dep) => dep.managed && dep.freshness === "outdated");
+  for (const id of new Set(managedUpdates.map((dep) => dep.id))) {
+    notes.push(`Run: quiver-cli update ${id}`);
+  }
   const summary: string[] = [];
   const total = Object.values(result.checked).reduce((sum, n) => sum + n, 0);
   if (result.ok && result.complete) {

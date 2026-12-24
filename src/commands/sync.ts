@@ -1,6 +1,7 @@
 import type { CliOptions } from "../cli.js";
 import { repoCatalogExists } from "../catalog/repo.js";
 import { readLockfile } from "../lockfile/io.js";
+import { installBinaries } from "../plugins/binaries.js";
 import { formatWriteResult, writeProviders } from "../providers/write.js";
 import * as ui from "../ui/prompts.js";
 import { formatReport, marker, type ReportRow } from "../ui/report.js";
@@ -47,8 +48,19 @@ export const sync = async (options: CliOptions): Promise<void> => {
     rows.push({ id, level: "warning", message: "Ignored by Git · remove from .gitignore" });
   }
 
+  let binaries = 0;
+  if (options.install) {
+    for (const [id, entry] of Object.entries(lock.entries)) {
+      if (entry.type !== "plugin" || (lock.providers?.length && !lock.providers.includes(entry.provider))) continue;
+      const restored = await installBinaries(id, entry);
+      binaries += restored.length;
+      if (restored.length) rows.push({ id, level: "success", message: `Restored ${restored.join(", ")} from quiver.lock` });
+    }
+  }
+
   const result = writeProviders(options.targetRoot, catalog, lock);
   const summary = [`${marker("success", c)} Synced`];
+  if (binaries) summary.push(`${binaries} restored`);
   for (const key of ["generated", "linked", "removed"] as const) {
     if (result[key].length) summary.push(`${result[key].length} ${key}`);
   }

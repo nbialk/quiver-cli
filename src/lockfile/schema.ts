@@ -1,4 +1,4 @@
-import type { PluginRequirement } from "../plugins/requirements.js";
+import type { BinaryPins, PluginRequirement } from "../plugins/requirements.js";
 
 export const LOCKFILE_VERSION = 2 as const;
 export const LOCKFILE_NAME = "quiver.lock";
@@ -105,6 +105,7 @@ export interface PluginEntry {
   source: EntrySource;
   digest: string;
   requires: PluginRequirement[];
+  binaries?: BinaryPins;
 }
 
 export type LockEntry = SkillEntry | CommandEntry | McpEntry | PluginEntry;

@@ -52,6 +52,24 @@ binaries. Normal checks also fetch assigned sources to detect updates, possibly
 populating caches, without replacing project content or advancing source pins.
 `--offline` disables both source and dependency release lookups.
 
+## Managed plugin binaries
+
+Review the release repository, executable and asset names before opting into
+`managed.assets`. `init`, `add` and `update` can install executable code from
+those public GitHub releases. `sync --install` restores only locked versions.
+Quiver constructs the download URL, verifies each downloaded archive against
+its locked SHA-256 digest, limits download and expansion sizes and stages just
+the named regular file. It runs no installer scripts. A digest verifies bytes;
+trust in a new release still depends on the publisher and GitHub.
+
+Protect the per-user Quiver cache. The executable's local receipt detects
+accidental changes; anyone who can replace both files can change what runs.
+`check`, `list` and the OpenCode adapter can execute the installed program.
+The generated server and terminal modules import the CLI runtime and may
+query public GitHub release metadata once per day per repository. Set
+`QUIVER_NO_UPDATE_NOTIFIER=1` in the OpenCode process environment to opt out.
+Removing a plugin keeps verified cache entries available to other projects.
+
 Installation uses per-entry staging and rollback for handled I/O failures, not
 a global or crash-atomic transaction. Successful entries remain locked after
 partial failures. Recovery directories `.quiver-stage-*` can contain previous

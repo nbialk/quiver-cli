@@ -4,6 +4,7 @@ import { readPack, readSkillReferences } from "../catalog/index.js";
 import { resolveCatalog } from "../catalog/resolve.js";
 import { readLockfile, requireV2Lockfile } from "../lockfile/io.js";
 import { PROVIDERS } from "../lockfile/schema.js";
+import { installedBinaries, prepareBinaries } from "../plugins/manage.js";
 import { writeProviders } from "../providers/write.js";
 import {
   prepareCatalogEntry,
@@ -86,14 +87,17 @@ export const add = async (options: CliOptions): Promise<void> => {
 
   if (prepared.length) {
     validateAdditions(options.targetRoot, lock, prepared);
+    await prepareBinaries(prepared);
     for (const candidate of prepared) installPreparedEntry(options.targetRoot, lock, candidate);
     writeProviders(options.targetRoot, inspectLocalEntries(options.targetRoot, lock).catalog, lock);
   }
   const added = prepared.map(({ id }) => id);
+  const binaries = installedBinaries(prepared);
   if (options.json) {
-    console.log(JSON.stringify({ ok: true, added, alreadyInstalled }));
+    console.log(JSON.stringify({ ok: true, added, alreadyInstalled, ...(binaries.length ? { binaries } : {}) }));
   } else {
     if (added.length) await ui.success(`Added ${added.join(", ")}.`);
+    for (const { command, version, github } of binaries) await ui.info(`Installed ${command} ${version} from ${github}.`);
     if (alreadyInstalled.length) await ui.info(`Already installed: ${alreadyInstalled.join(", ")}.`);
   }
 };
