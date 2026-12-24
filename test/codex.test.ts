@@ -10,7 +10,6 @@ const baseInputs = (
   targetRoot: "/tmp/x",
   agentsRoot: "/tmp/x/.agents",
   selected: { skills: [], commands: [], mcp: [], plugins: [] },
-  mcpServers: {},
   rawMcpServers,
   claudeSettings: null,
   opencodeConfig: null,
@@ -18,7 +17,7 @@ const baseInputs = (
 });
 
 describe("planCodex", () => {
-  it("maps ${VAR} headers to env_http_headers and keeps static ones", () => {
+  it("preserves the Bearer scheme and separates full environment headers and literals", () => {
     const plan = planCodex(
       baseInputs({
         neon: {
@@ -26,6 +25,7 @@ describe("planCodex", () => {
           url: "https://mcp.neon.tech/mcp",
           headers: {
             Authorization: "Bearer ${NEON_API_KEY}",
+            "X-Secret": "${MY_SECRET}",
             "X-Static": "literal",
           },
         },
@@ -33,7 +33,9 @@ describe("planCodex", () => {
     );
     const toml = plan.files[0]!.content;
     expect(toml).toContain("[mcp_servers.neon.env_http_headers]");
-    expect(toml).toContain('Authorization = "NEON_API_KEY"');
+    expect(toml).toContain('bearer_token_env_var = "NEON_API_KEY"');
+    expect(toml).not.toContain('Authorization = "NEON_API_KEY"');
+    expect(toml).toContain('X-Secret = "MY_SECRET"');
     expect(toml).toContain('X-Static = "literal"');
   });
 
@@ -50,6 +52,17 @@ describe("planCodex", () => {
     expect(plan.files[0]!.content).toContain("[mcp_servers.playwright]");
     expect(plan.symlinks).toHaveLength(0);
     expect(plan.managedDirs).toHaveLength(0);
+  });
+
+  it("uses a separate full-header variable for Basic credentials", () => {
+    const plan = planCodex(baseInputs({
+      privateService: {
+        transport: "http", url: "https://example.test/mcp",
+        headers: { Authorization: "Basic ${SERVICE_TOKEN}" },
+      },
+    }));
+    expect(plan.files[0]!.content).toContain('Authorization = "SERVICE_TOKEN_HEADER"');
+    expect(plan.files[0]!.content).not.toContain('Authorization = "SERVICE_TOKEN"');
   });
 
   it("schedules removal of config.toml when no servers", () => {

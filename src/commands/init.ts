@@ -2,16 +2,17 @@ import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type { CliOptions } from "../cli.js";
-import { loadCatalog, type CatalogConfig } from "../catalog/discover.js";
-import { readSkillReferences } from "../catalog/index.js";
-import { DEFAULT_CATALOG_SOURCE, resolveCatalog } from "../catalog/resolve.js";
+import type { CatalogConfig } from "../catalog/discover.js";
+import { DEFAULT_CATALOG_SOURCE } from "../catalog/resolve.js";
 import { emptyLockfile, writeLockfile } from "../lockfile/io.js";
+import { setupSummary } from "../mcp/setup.js";
 import { assertSafeMutationPath } from "../path.js";
 import { installedBinaries, prepareBinaries } from "../plugins/manage.js";
 import { resolveProviders } from "../providers/resolve.js";
 import { writeProviders } from "../providers/write.js";
 import { prepareCatalogEntry, type PreparedEntry } from "../sources/entry.js";
 import * as ui from "../ui/prompts.js";
+import { choices } from "./choices.js";
 import { ignoredSourcePaths, patchGitignore } from "./gitignore.js";
 import { installPreparedEntry, validateAdditions } from "./install.js";
 import { inspectLocalEntries } from "./locksync.js";
@@ -54,9 +55,7 @@ export const init = async (options: CliOptions): Promise<void> => {
   let prepared: PreparedEntry[] = [];
   if (!options.empty) {
     if (!options.json) await ui.banner();
-    const source = await resolveCatalog(catalogSource);
-    const catalog = loadCatalog(source);
-    const references = readSkillReferences(source.root, catalog);
+    const { source, catalog, references } = await choices(catalogSource);
     const selection = await selectFromCatalog({
       ...catalog, skills: [...catalog.skills, ...references],
     }, { interactive: !options.all, providers });
@@ -108,5 +107,10 @@ export const init = async (options: CliOptions): Promise<void> => {
       await ui.warn(`Source of truth is gitignored: ${ignored.join(", ")}. Remove those .gitignore entries so fresh clones include it.`);
     }
     await ui.success(`Initialized ${installed.length} entries for ${providers.join(", ")}. Commit .agents/ and quiver.lock.`);
+    for (const item of prepared) {
+      if (item.entry.type !== "mcp") continue;
+      const { name, server } = item.catalog.mcp.find(m => item.id === `mcp:${m.name}`)!;
+      await ui.info(setupSummary(name, server, providers));
+    }
   }
 };

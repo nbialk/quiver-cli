@@ -212,6 +212,7 @@ describe("check", () => {
     expect(lines()).toEqual([
       "✖ command:demo  GitHub request timed out",
       "✖ mcp:alpha     HTTP authorization rejected",
+      "    Setup: quiver-cli connect mcp:alpha",
       "✖ mcp:beta      Missing tool baseline",
       "↑ plugin:demo   Binary update available  0.50.0 → 1.4.0",
       "",

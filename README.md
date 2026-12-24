@@ -1,8 +1,8 @@
 # quiver-cli
 
-Quiver V2 installs skills from direct GitHub sources, plus custom skills,
-commands, provider plugins and MCP servers from catalogs. Each installed entry
-has its own source pin and drift baseline. Runtime output remains native to
+Quiver V2 installs skills from direct GitHub sources, custom skills, commands,
+provider plugins and MCP servers. Each shared entry has its own source and
+drift baseline. Runtime output remains native to
 OpenCode, Claude Code and Codex; there is no extra agent runtime.
 
 **Release status:** V2 is available as `quiver-cli@2.0.0` on npm.
@@ -11,8 +11,8 @@ For existing V1 projects, follow the [upgrade guide](docs/v2.md#upgrading-an-exi
 - Commit `.agents/` and `quiver.lock`. They are the project's local source of truth.
 - Generate provider files with `sync`; do not edit or commit generated output.
 - Use `check` for local consistency and available updates, and `update` to apply source changes.
-- Catalog content lives in [quiver-catalog](https://github.com/nbialk/quiver-catalog),
-  not in the CLI package.
+- The CLI includes the standard MCP definitions. Skills, commands and plugins
+  come from [quiver-catalog](https://github.com/nbialk/quiver-catalog) by default.
 
 ## Why V2?
 
@@ -40,8 +40,11 @@ confirms defaults, not selection of everything. Non-interactive selection needs
 existing local content and refuses to replace an existing lockfile.
 
 ```bash
+quiver-cli available                   # list remaining entries without installing
+quiver-cli available --type=mcp        # see authentication and transport
 quiver-cli add                         # browse remaining catalog entries
 quiver-cli add mcp:context7            # select one entry
+quiver-cli connect context7            # see setup progress and sign-in instructions
 quiver-cli add pack:design             # install the design workflow and /design
 quiver-cli add --all                   # explicitly select all remaining entries
 quiver-cli add github:vercel-labs/agent-skills/skills/react-best-practices --name=react-performance
@@ -49,8 +52,7 @@ quiver-cli sync                        # local provider regeneration
 quiver-cli check --offline             # local checks only
 ```
 
-Commit `.agents/`, `quiver.lock` and the generated ignore rules, then restart
-your provider to load its configuration. Keep `.env.local` and
+Commit `.agents/`, `quiver.lock` and the generated ignore rules. Keep `.env.local` and
 `.agents/config.local.json` private and gitignored.
 
 Catalogs can define installation shortcuts in a separate `packs.json`, e.g.
@@ -59,6 +61,109 @@ resolves all members before installation and skips existing IDs. Run it again
 to pick up new members. Update and remove individual entries by ID; packs
 have no separate lock entry. In OpenCode, use `/design` with the current
 context or `/design Review the checkout changes` for an explicit target.
+
+## Find and connect MCP servers
+
+`available` shows what you can still add to this project. It excludes installed
+IDs (including locally disabled servers), occupied names and plugins for
+unselected providers. Use `--type=mcp`, `--type=skill`, `--type=command` or
+`--type=plugin` to narrow the results. `--verbose` shows individual commands;
+`--json` returns `count`, `skills`, `commands`, `mcp` and `plugins`.
+
+You can browse before `init`. With the default catalog, `available --type=mcp`
+and `connect` use local definitions. The full listing can fetch the discovery
+catalog into the normal cache. Listing does not install entries, fetch referenced
+skills, execute local servers or start sign-in.
+
+```bash
+quiver-cli connect linear              # preview prerequisites
+quiver-cli add mcp:linear
+quiver-cli connect linear              # check what is configured
+quiver-cli connect linear --json       # structured steps, provider and verification states
+```
+
+`connect` is a setup guide. It distinguishes project installation, local
+disablement, generated provider configuration, matching user settings and
+past tool snapshots. `✔` marks observed steps, `→` marks actions and `·`
+adds context. `list` summarizes installed entries and `inspect` shows recorded
+tools. Sign in through the client that will use the server:
+
+| Client | Sign in |
+| --- | --- |
+| OpenCode V2 | Open `/mcps`, choose the server and sign in. |
+| Claude Code | Open `/mcp`, select the server and choose **Authenticate**. |
+| Codex | Run `codex mcp login <name>`. |
+
+Two optional checks give different evidence:
+
+- `quiver-cli connect linear --opencode-status` asks OpenCode about the same
+  name. Opening a project can start plugins and servers. The status has no
+  verified endpoint. Confirm the URL before relying on it.
+- `quiver-cli connect linear --verify` contacts the enabled project's HTTP
+  endpoint for `tools/list`. It never calls a tool or accepts a baseline.
+  A successful request verifies direct access. A 401 can also mean the MCP
+  client holds a session that Quiver cannot access. Local stdio servers
+  require the separate, explicit `check <id> --introspect-stdio` opt-in.
+
+### Built-in authentication
+
+| MCP IDs (prefix each with `mcp:`) | Connection |
+| --- | --- |
+| `context7`, `linear`, `neon`, `notion`, `posthog`, `sentry`, `vercel` | Client-managed OAuth over HTTP. [Context7 uses `/mcp/oauth`](https://context7.com/docs/howto/oauth). |
+| `gmail`, `calendar` | One registered [Google Workspace AI-agent OAuth client](https://developers.google.com/workspace/guides/configure-mcp-servers) can cover both services. Enable each API and MCP service. |
+| `slack` | Enable the MCP server in an [internal or Marketplace app](https://docs.slack.dev/ai/slack-mcp-server/connect-to-harnesses) and configure its user scopes. |
+| `github` | Install the [official `github-mcp-server` binary](https://github.com/github/github-mcp-server/blob/main/docs/oauth-login.md) on `PATH`. Its `stdio` mode signs in on first tool use on github.com. A server restart can require another login. A supplied `GITHUB_PERSONAL_ACCESS_TOKEN` takes precedence. |
+| `langfuse` | Langfuse Cloud EU: export `LANGFUSE_SECRET_KEY` in the client's environment. Quiver supplies the Bearer scheme. |
+| `langfuse-docs`, `excalidraw` | Public HTTP endpoints. The hosted Excalidraw service receives drawing content; interactive rendering requires MCP Apps support. |
+| `playwright` | Local `npx` server with an isolated browser profile. |
+
+For Google and Slack, run `connect <name>` for client-specific registration
+steps. OpenCode uses `GOOGLE_MCP_CLIENT_ID` / `GOOGLE_MCP_CLIENT_SECRET`
+or `SLACK_MCP_CLIENT_ID` / `SLACK_MCP_CLIENT_SECRET` in its environment.
+The default OpenCode scopes request read access, with loopback callbacks on
+ports 19876 and 19877 respectively. Review `oauth.scopes` before requesting
+additional access. A matching existing OpenCode registration takes precedence.
+Claude Code and Codex manage these confidential registrations privately.
+Quiver leaves their project entries out to avoid shadowing those settings.
+Codex saves its registered secret in the user's configuration; keep it private.
+
+Existing installs retain their recorded source. Review a switch to the new
+OAuth definition first:
+
+```bash
+quiver-cli update mcp:context7 --source=builtin --dry-run
+quiver-cli update mcp:context7 --source=builtin
+quiver-cli connect context7
+```
+
+### Personal MCP catalog
+
+Put personal entries in `~/.config/quiver/catalog/config.json` (or
+`$XDG_CONFIG_HOME/quiver/catalog/config.json`). Example:
+
+```json
+{
+  "mcpServers": {
+    "my-service": { "transport": "http", "url": "https://example.org/mcp", "oauth": {} }
+  }
+}
+```
+
+```bash
+quiver-cli available --personal
+quiver-cli add mcp:my-service --personal
+quiver-cli list --personal
+quiver-cli connect my-service --personal
+quiver-cli remove mcp:my-service --personal
+```
+
+Each personal installation needs an explicit ID. `--all` never selects it.
+Quiver stores a per-worktree snapshot under the user's `quiver/projects/`
+directory and only renders it into Git-ignored provider files. This requires
+a Git worktree. Shared `.agents/config.json`, `quiver.lock` and example env
+files stay unchanged. `sync` preserves the selection. To refresh a definition,
+remove and re-add it with `--personal`. Removing it leaves the source in your
+personal catalog. Keep real credentials out of both catalogs.
 
 ## Sources And Pins
 
@@ -75,14 +180,18 @@ Use `--name=<alias>` to choose the installed name without changing its source.
 
 The default discovery source is `github:nbialk/quiver-catalog`. Its
 `catalog.json` contains pointers to external skills; custom skills, commands,
-plugins and MCP definitions live alongside it. `posthog-custom` is the curated
+and plugins live alongside it. The CLI supplies the default MCPs. An explicit
+custom catalog supplies its own MCP list. `posthog-custom` is the curated
 Quiver variant, not an unchanged copy of the original PostHog skills. Choose
 an original source explicitly if that is what you want.
 
-Catalog pointers are resolved afresh for **new installs only**. Installed entries
+Catalog pointers are resolved afresh for **new installs only**. GitHub entries
 record their own repository/path, requested ref, resolved commit and pristine
 source digest in `quiver.lock`. Changing a catalog alias never retargets an
 installed entry, and its updates do not depend on that alias remaining available.
+Built-in MCP entries record `kind: "builtin"`, CLI version and definition digest.
+Their updates compare against the locally installed CLI. Upgrade older clients
+that cannot read this source kind before sharing a lockfile with built-ins.
 
 Teams can select a custom catalog at initialization:
 
@@ -200,8 +309,8 @@ Use `update --verbose` to also list unchanged and pinned entries.
 Local edits, including previously accepted customizations, are preserved unless
 you approve discarding them with `--force`. This is destructive content approval,
 not permission to follow a different catalog pointer. Only a targeted
-`update <id> --source=github:...` explicitly retargets an entry. An absolute
-`--source=local:/path/to/artifact` is also supported for local development.
+`update <id> --source=...` explicitly retargets an entry. Use `github:...`,
+an absolute `local:/path/to/artifact` or `builtin` for supported MCP IDs.
 
 Application is staged per entry, with rollback for handled I/O failures. Entries
 that succeed remain correctly locked if later entries fail. This is not a global
@@ -389,10 +498,12 @@ pins and snapshots. `list` marks disabled servers, and `check` skips their live
 introspection. `remove <id>` removes an installation; local changes require
 explicit `--force` approval. `rm` and `ls` remain aliases for `remove` and `list`.
 
-MCP `${VAR}` placeholders use `.env.local`. Generated OpenCode configuration uses
-`{env:VAR}`; Codex uses `env_http_headers` for secret headers. Example env files
-contain variable names, not credentials. Never commit real secrets or generated
-provider files.
+Export MCP variables for the client process. Direct Quiver checks also resolve
+`${VAR}` from `.env.local`. Generated OpenCode configuration uses `{env:VAR}`;
+Claude Code retains `${VAR}`. Codex uses `bearer_token_env_var` for Bearer
+tokens and `env_http_headers` for complete headers. For a legacy mixed header
+such as `Basic ${TOKEN}`, supply the complete `Basic …` value in `TOKEN_HEADER`
+for Codex. Never commit real secrets or generated provider files.
 
 ## Limits And Safety
 
@@ -425,6 +536,7 @@ node bin/quiver-cli.mjs help
 ```
 
 The npm package includes `bin/` and `dist/`, plus npm's standard package metadata,
-README and license. It contains no bundled catalog or skill payloads. Contribute
-catalog changes to [quiver-catalog](https://github.com/nbialk/quiver-catalog), not
-this repository's installed `.agents/`. See [CONTRIBUTING.md](CONTRIBUTING.md).
+README and license. Standard MCP definitions live in `src/catalog/builtin.ts`.
+Contribute skills, commands and plugins to
+[quiver-catalog](https://github.com/nbialk/quiver-catalog). See
+[CONTRIBUTING.md](CONTRIBUTING.md).
