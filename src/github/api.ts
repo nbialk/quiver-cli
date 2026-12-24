@@ -13,6 +13,9 @@ export type ApiResult<T> = { ok: true; value: T } | { ok: false; reason: string 
 const REQUEST_TIMEOUT_MS = 60_000;
 const MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES = 50_000;
+const TAR_END_MARKER = Buffer.alloc(2 * 512);
+const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
 
 export const isGithubRepo = (value: string): boolean =>
   /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/[a-z0-9._-]{1,100}$/i.test(value) &&
@@ -132,6 +135,26 @@ export const resolveCommitSha = async (
   return result.ok ? { ok: true, value: result.value.toLowerCase() } : result;
 };
 
+const isGzip = (bytes: Buffer): boolean => bytes[0] === 0x1f && bytes[1] === 0x8b;
+
+// tar 8's extractor skips ignored entries and stops at the first null block.
+// Check the raw parser events and both end blocks before writing any files.
+const checkArchiveStructure = (bytes: Buffer): void => {
+  const parser = new tar.Parser({ strict: true });
+  parser.push(bytes);
+  parser.end();
+  let entries = 0;
+  for (let event = parser.next(); event; event = parser.next()) {
+    if (event.type !== "entry") continue;
+    entries += 1;
+    if (event.entry.ignore || entries > MAX_ARCHIVE_ENTRIES) {
+      throw new Error("Unsupported or excessive archive entries");
+    }
+  }
+  const end = bytes.subarray(parser.position, parser.position + TAR_END_MARKER.length);
+  if (!entries || !end.equals(TAR_END_MARKER)) throw new Error("Incomplete archive");
+};
+
 // Extract only into an empty staging directory. tar's default containment checks
 // stay enabled; strict mode makes skipped unsafe entries a failure, not success.
 export const downloadTarball = async (
@@ -148,21 +171,22 @@ export const downloadTarball = async (
       const length = Number(response.headers.get("content-length"));
       if (length > MAX_DOWNLOAD_BYTES) throw new Error("Oversized archive");
       let bytes = await readBounded(Readable.fromWeb(response.body), MAX_DOWNLOAD_BYTES, signal);
-      if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      if (isGzip(bytes)) {
         bytes = await readBounded(
           Readable.from([bytes]).pipe(createGunzip()), MAX_ARCHIVE_BYTES, signal,
         );
       }
-      // Do not let tar auto-decompress a second, unbounded compression layer.
-      if (bytes[0] === 0x1f && bytes[1] === 0x8b) throw new Error("Nested compression");
+      // tar auto-detects gzip and zstd. Only our bounded gunzip may decompress.
+      if (isGzip(bytes) || bytes.subarray(0, ZSTD_MAGIC.length).equals(ZSTD_MAGIC)) {
+        throw new Error("Unexpected archive compression");
+      }
+      checkArchiveStructure(bytes);
 
       mkdirSync(destDir, { recursive: true });
       if (!lstatSync(destDir).isDirectory() || readdirSync(destDir).length) {
         throw new Error("Extraction directory must be empty and not a link");
       }
       let prefix: string | undefined;
-      let entries = 0;
-      let complete = false;
       const seen = new Set<string>();
       const paths = new Map<string, string>();
       const pathParts = (path: string): string[] => {
@@ -177,17 +201,16 @@ export const downloadTarball = async (
         ) throw new Error("Unsafe archive path");
         return parts;
       };
-      const unpack = tar.x({
-        cwd: destDir, strip: 1, sync: true, strict: true,
-        preserveOwner: false, maxDepth: 64, brotli: false, zstd: false,
+      // Synchronous extraction leaves no pending writes when staging is cleaned up.
+      tar.extractSync({
+        input: bytes, cwd: destDir, strip: 1, strict: true,
+        preserveOwner: false, maxDepth: 64,
         filter(path, entry) {
-          if (!(entry instanceof tar.ReadEntry)) throw new Error("Invalid archive entry");
           const parts = pathParts(path);
           prefix ??= parts[0];
           const key = parts.join("/").normalize("NFC").toLowerCase();
-          entries += 1;
           if (
-            entries > 50_000 || parts[0] !== prefix || seen.has(key) ||
+            parts[0] !== prefix || seen.has(key) ||
             !Number.isSafeInteger(entry.size) || entry.size < 0 || entry.size > MAX_DOWNLOAD_BYTES ||
             !["File", "OldFile", "ContiguousFile", "Directory", "GNUDumpDir", "Link", "SymbolicLink"].includes(entry.type) ||
             (parts.length === 1 && entry.type !== "Directory")
@@ -200,7 +223,7 @@ export const downloadTarball = async (
             const previous = paths.get(normalized);
             if (previous && previous !== current) throw new Error("Aliased archive path");
             paths.set(normalized, current);
-            if (paths.size > 50_000) throw new Error("Too many archive paths");
+            if (paths.size > MAX_ARCHIVE_ENTRIES) throw new Error("Too many archive paths");
           }
           if (entry.mode !== undefined) entry.mode &= 0o777;
           if (entry.type === "Link") {
@@ -217,11 +240,6 @@ export const downloadTarball = async (
           return true;
         },
       });
-      unpack.on("ignoredEntry", () => { throw new Error("Unsupported archive entry"); });
-      unpack.on("eof", () => { complete = true; });
-      // Synchronous extraction leaves no pending writes when staging is cleaned up.
-      unpack.end(bytes);
-      if (!complete || !entries) throw new Error("Incomplete archive");
       return { ok: true, value: null };
     } catch {
       signal.throwIfAborted();

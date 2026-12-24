@@ -27,7 +27,7 @@ for the motivation, release highlights, breaking changes and upgrade walkthrough
 
 ## Quick Start
 
-Requires **Node >= 20.12.0**. From the target repository, choose one setup:
+Requires **Node.js 22 or later**. From the target repository, choose one setup:
 
 ```bash
 quiver-cli init          # interactive entry and provider selection
