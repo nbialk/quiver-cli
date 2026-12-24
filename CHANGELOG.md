@@ -1,5 +1,25 @@
 # Changelog
 
+## [3.0.0](https://github.com/nbialk/quiver-cli/compare/v2.5.0...v3.0.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **deps:** The CLI now requires Node.js 22 or later to support tar 8.
+
+### Features
+
+* **cli:** show compact status reports by default ([#40](https://github.com/nbialk/quiver-cli/issues/40)) ([9bddaee](https://github.com/nbialk/quiver-cli/commit/9bddaeef59792fd7ad477c0387122505284ca4fc))
+* **mcp:** add built-in servers and guided connection setup ([5ffaa96](https://github.com/nbialk/quiver-cli/commit/5ffaa96963a9f0d2577da6018e10b403c487e51d))
+* **mcp:** add built-in servers and guided connection setup ([2a44fb7](https://github.com/nbialk/quiver-cli/commit/2a44fb7216f05fb06277105992bbd98326aa919d))
+* **plugins:** manage verified release binaries and notify on OpenCode startup ([971761c](https://github.com/nbialk/quiver-cli/commit/971761cef0390e1fb0d2a40e8d2d0356d7b5b69d))
+* **plugins:** manage verified release binaries and notify on OpenCode startup ([8cb3895](https://github.com/nbialk/quiver-cli/commit/8cb3895357c8f764cb6983bd313e481f5086f560))
+
+
+### Bug Fixes
+
+* **deps:** patch vulnerable dependencies and migrate to tar 8 ([#38](https://github.com/nbialk/quiver-cli/issues/38)) ([4f55652](https://github.com/nbialk/quiver-cli/commit/4f556529db6a56dc15010813ee2a4b1545198c8a))
+
 ## [2.5.0](https://github.com/nbialk/quiver-cli/compare/v2.4.1...v2.5.0) (2026-12-19)
 
 
