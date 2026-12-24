@@ -2,23 +2,20 @@
 
 ## [3.0.0](https://github.com/nbialk/quiver-cli/compare/v2.5.0...v3.0.0) (2026-12-24)
 
-
 ### ⚠ BREAKING CHANGES
 
-* **deps:** The CLI now requires Node.js 22 or later to support tar 8.
+* **runtime:** Quiver requires Node.js 22 or later. Upgrade local and CI runtimes before installing this version.
+* **lockfile:** Existing installations keep their recorded sources. Upgrade all clients to Quiver 3 before sharing a lockfile that contains a new `builtin` MCP source.
 
 ### Features
 
-* **cli:** show compact status reports by default ([#40](https://github.com/nbialk/quiver-cli/issues/40)) ([9bddaee](https://github.com/nbialk/quiver-cli/commit/9bddaeef59792fd7ad477c0387122505284ca4fc))
-* **mcp:** add built-in servers and guided connection setup ([5ffaa96](https://github.com/nbialk/quiver-cli/commit/5ffaa96963a9f0d2577da6018e10b403c487e51d))
-* **mcp:** add built-in servers and guided connection setup ([2a44fb7](https://github.com/nbialk/quiver-cli/commit/2a44fb7216f05fb06277105992bbd98326aa919d))
-* **plugins:** manage verified release binaries and notify on OpenCode startup ([971761c](https://github.com/nbialk/quiver-cli/commit/971761cef0390e1fb0d2a40e8d2d0356d7b5b69d))
-* **plugins:** manage verified release binaries and notify on OpenCode startup ([8cb3895](https://github.com/nbialk/quiver-cli/commit/8cb3895357c8f764cb6983bd313e481f5086f560))
-
+* **MCP:** Browse 15 built-in servers with `quiver-cli available --type=mcp`. Run `quiver-cli connect <name>` for sign-in guidance and optional HTTP verification. Use `--personal` to keep selections local to a worktree. ([#42](https://github.com/nbialk/quiver-cli/pull/42))
+* **plugins:** Manage verified release binaries and see update notifications at OpenCode startup. ([#41](https://github.com/nbialk/quiver-cli/pull/41))
+* **CLI:** See compact status reports by default and use `--verbose` for details. ([#40](https://github.com/nbialk/quiver-cli/pull/40))
 
 ### Bug Fixes
 
-* **deps:** patch vulnerable dependencies and migrate to tar 8 ([#38](https://github.com/nbialk/quiver-cli/issues/38)) ([4f55652](https://github.com/nbialk/quiver-cli/commit/4f556529db6a56dc15010813ee2a4b1545198c8a))
+* **deps:** Patch vulnerable dependencies and migrate to tar 8. ([#38](https://github.com/nbialk/quiver-cli/pull/38))
 
 ## [2.5.0](https://github.com/nbialk/quiver-cli/compare/v2.4.1...v2.5.0) (2026-12-19)
 
