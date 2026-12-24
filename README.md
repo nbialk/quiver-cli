@@ -1,12 +1,14 @@
 # quiver-cli
 
-Quiver V2 installs skills from direct GitHub sources, custom skills, commands,
+Quiver installs skills from direct GitHub sources, custom skills, commands,
 provider plugins and MCP servers. Each shared entry has its own source and
 drift baseline. Runtime output remains native to
 OpenCode, Claude Code and Codex; there is no extra agent runtime.
 
-**Release status:** V2 is available as `quiver-cli@2.0.0` on npm.
-For existing V1 projects, follow the [upgrade guide](docs/v2.md#upgrading-an-existing-project).
+**Upgrading to Quiver 3:** Use Node.js 22 or later locally and in CI. Existing
+V2 lockfiles work as they are. Upgrade everyone who shares the lockfile before
+adding built-in MCPs. For V1 projects, follow the
+[upgrade guide](https://github.com/nbialk/quiver-cli/blob/main/docs/v2.md#upgrading-an-existing-project).
 
 - Commit `.agents/` and `quiver.lock`. They are the project's local source of truth.
 - Generate provider files with `sync`; do not edit or commit generated output.
@@ -14,11 +16,11 @@ For existing V1 projects, follow the [upgrade guide](docs/v2.md#upgrading-an-exi
 - The CLI includes the standard MCP definitions. Skills, commands and plugins
   come from [quiver-catalog](https://github.com/nbialk/quiver-catalog) by default.
 
-## Why V2?
+## How sources work
 
 In V1, "up to date" meant matching the configured catalog. With the default
 bundled catalog, external skill updates depended on a catalog import and a new
-CLI release. V2 removes that bottleneck: external skills track their original
+CLI release. Since V2, external skills track their original
 repositories, while custom and curated content stays in a separate catalog.
 Each installation keeps its own source revision; updates remain explicit.
 
@@ -345,8 +347,7 @@ no longer available. Curated V1 content is never silently replaced by originals.
 
 ## Provider Output
 
-Provider behavior is unchanged in V2: all providers consume local installed
-content, not the discovery catalog or a live remote source.
+All providers consume locally installed content through their native configuration.
 
 | Artifact | OpenCode | Claude Code | Codex |
 | -------- | -------- | ----------- | ----- |

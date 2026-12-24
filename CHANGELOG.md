@@ -1,5 +1,22 @@
 # Changelog
 
+## [3.0.0](https://github.com/nbialk/quiver-cli/compare/v2.5.0...v3.0.0) (2026-12-24)
+
+### ⚠ BREAKING CHANGES
+
+* **runtime:** Quiver requires Node.js 22 or later. Upgrade local and CI runtimes before installing this version.
+* **lockfile:** Existing installations keep their recorded sources. Upgrade all clients to Quiver 3 before sharing a lockfile that contains a new `builtin` MCP source.
+
+### Features
+
+* **MCP:** Browse 15 built-in servers with `quiver-cli available --type=mcp`. Run `quiver-cli connect <name>` for sign-in guidance and optional HTTP verification. Use `--personal` to keep selections local to a worktree. ([#42](https://github.com/nbialk/quiver-cli/pull/42))
+* **plugins:** Manage verified release binaries and see update notifications at OpenCode startup. ([#41](https://github.com/nbialk/quiver-cli/pull/41))
+* **CLI:** See compact status reports by default and use `--verbose` for details. ([#40](https://github.com/nbialk/quiver-cli/pull/40))
+
+### Bug Fixes
+
+* **deps:** Patch vulnerable dependencies and migrate to tar 8. ([#38](https://github.com/nbialk/quiver-cli/pull/38))
+
 ## [2.5.0](https://github.com/nbialk/quiver-cli/compare/v2.4.1...v2.5.0) (2026-12-19)
 
 
