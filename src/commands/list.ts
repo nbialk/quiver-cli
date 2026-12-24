@@ -91,7 +91,7 @@ export const list = async (options: CliOptions): Promise<void> => {
   const disabled = disabledMcpServers(options.targetRoot);
   const dependencies = new Map(await Promise.all(plugins.map(async ({ name, entry }) => [
     name,
-    await Promise.all(entry.requires.map((requirement) => checkDependency(`plugin:${name}`, requirement, false))),
+    await Promise.all(entry.requires.map((requirement) => checkDependency(`plugin:${name}`, requirement, false, entry.binaries))),
   ] as const)));
 
   if (options.json) {

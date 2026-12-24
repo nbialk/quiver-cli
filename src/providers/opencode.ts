@@ -2,6 +2,9 @@ import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type { McpServer } from "../catalog/discover.js";
+import type { Lockfile } from "../lockfile/schema.js";
+import { isManaged } from "../plugins/requirements.js";
+import { managedPluginFiles } from "./managed.js";
 import type { ProviderInputs, ProviderPlan } from "./claude.js";
 import type { FileOutput, ManagedDir, SymlinkOutput } from "./fsops.js";
 import { userConfiguration } from "./connection.js";
@@ -42,7 +45,7 @@ const formatOpenCodeJson = (
   return JSON.stringify(config, null, 2) + "\n";
 };
 
-export const planOpenCode = (inputs: ProviderInputs): ProviderPlan => {
+export const planOpenCode = (inputs: ProviderInputs, lock?: Lockfile): ProviderPlan => {
   const {
     targetRoot,
     selected,
@@ -89,15 +92,25 @@ export const planOpenCode = (inputs: ProviderInputs): ProviderPlan => {
       path: resolve(targetRoot, ".opencode/commands", `${c.name}.md`),
       target: c.absPath,
     })),
-    ...selected.plugins.map((plugin) => ({
-      path: resolve(
-        targetRoot,
-        ".opencode/plugins",
-        `${plugin.name}${plugin.absPath.endsWith(".js") ? ".js" : ".ts"}`,
-      ),
-      target: plugin.absPath,
-    })),
   ];
+
+  const pluginDir = resolve(targetRoot, ".opencode/plugins");
+  const packages: ManagedDir[] = [];
+  const names = new Set<string>();
+  for (const plugin of selected.plugins) {
+    const entry = lock?.entries[`plugin:${plugin.name}`];
+    if (plugin.requires.some(isManaged)) {
+      const name = `quiver-${plugin.name}-managed`;
+      const path = resolve(pluginDir, name);
+      names.add(name);
+      packages.push({ path, expected: new Set(["server.js", "tui.js"]) });
+      files.push(...managedPluginFiles(targetRoot, path, plugin, entry?.type === "plugin" ? entry.binaries : undefined));
+    } else {
+      const name = `${plugin.name}${plugin.absPath.endsWith(".js") ? ".js" : ".ts"}`;
+      names.add(name);
+      symlinks.push({ path: resolve(pluginDir, name), target: plugin.absPath });
+    }
+  }
 
   const managedDirs: ManagedDir[] = [
     {
@@ -108,15 +121,8 @@ export const planOpenCode = (inputs: ProviderInputs): ProviderPlan => {
       path: resolve(targetRoot, ".opencode/commands"),
       expected: new Set(selected.commands.map((c) => `${c.name}.md`)),
     },
-    {
-      path: resolve(targetRoot, ".opencode/plugins"),
-      expected: new Set(
-        selected.plugins.map(
-          (plugin) =>
-            `${plugin.name}${plugin.absPath.endsWith(".js") ? ".js" : ".ts"}`,
-        ),
-      ),
-    },
+    { path: pluginDir, expected: names },
+    ...packages,
   ];
 
   return { files, removeFiles, symlinks, managedDirs };

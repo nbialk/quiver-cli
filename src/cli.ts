@@ -5,6 +5,9 @@ import { readLockfile } from "./lockfile/io.js";
 import { isProvider, parseEntryId, type EntryType, type Lockfile } from "./lockfile/schema.js";
 import * as ui from "./ui/prompts.js";
 
+// Generated OpenCode modules import these without invoking main().
+export { managedPaths, notifyManagedUpdates } from "./plugins/startup.js";
+
 export interface CliOptions {
   targetRoot: string;
   force: boolean;
@@ -13,6 +16,7 @@ export interface CliOptions {
   verbose: boolean;
   accept: boolean;
   offline: boolean;
+  install?: boolean;
   /** From --dry-run - report what would change without writing (update). */
   dryRun: boolean;
   introspectStdio: boolean;
@@ -67,6 +71,7 @@ Options:
                        or individual commands (available)
   --accept             Accept local baselines; requires an id or --all (check)
   --offline            Skip network checks; still check local plugin versions (check)
+  --install            Restore missing managed binaries from quiver.lock (sync)
   --dry-run            Report what would change without writing (update, migrate)
   --providers=a,b      Generate configs only for these tools (init, providers)
   --catalog=<source>   Catalog source for init (e.g. github:owner/repo[/path][#ref])
@@ -95,6 +100,7 @@ const KNOWN_FLAGS = new Set([
   "--verbose",
   "--accept",
   "--offline",
+  "--install",
   "--dry-run",
   "--introspect-stdio",
   "--opencode-status",
@@ -114,7 +120,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   remove: ["--force", "--personal", "--json"],
   enable: [],
   disable: [],
-  sync: ["--verbose"],
+  sync: ["--install", "--verbose"],
   providers: ["--providers", "--yes"],
   update: ["--force", "--yes", "--json", "--dry-run", "--source", "--verbose"],
   list: ["--json", "--verbose", "--personal"],
@@ -190,6 +196,7 @@ export const parse = (
   options.verbose = flags.has("--verbose");
   options.accept = flags.has("--accept");
   options.offline = flags.has("--offline");
+  options.install = flags.has("--install");
   options.dryRun = flags.has("--dry-run");
   options.opencodeStatus = flags.has("--opencode-status");
   options.personal = flags.has("--personal");

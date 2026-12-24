@@ -7,6 +7,7 @@ import { DEFAULT_CATALOG_SOURCE } from "../catalog/resolve.js";
 import { emptyLockfile, writeLockfile } from "../lockfile/io.js";
 import { setupSummary } from "../mcp/setup.js";
 import { assertSafeMutationPath } from "../path.js";
+import { installedBinaries, prepareBinaries } from "../plugins/manage.js";
 import { resolveProviders } from "../providers/resolve.js";
 import { writeProviders } from "../providers/write.js";
 import { prepareCatalogEntry, type PreparedEntry } from "../sources/entry.js";
@@ -81,8 +82,9 @@ export const init = async (options: CliOptions): Promise<void> => {
       }
     }
   }
-  preflight();
   validateAdditions(root, lock, prepared);
+  await prepareBinaries(prepared);
+  preflight();
 
   mkdirSync(resolve(root, ".agents"), { recursive: true });
   if (!lstatSync(configPath, { throwIfNoEntry: false })) {
@@ -95,9 +97,11 @@ export const init = async (options: CliOptions): Promise<void> => {
   patchGitignore(root, providers);
 
   const installed = prepared.map(({ id }) => id);
+  const binaries = installedBinaries(prepared);
   if (options.json) {
-    console.log(JSON.stringify({ ok: true, installed, providers }));
+    console.log(JSON.stringify({ ok: true, installed, providers, ...(binaries.length ? { binaries } : {}) }));
   } else {
+    for (const { command, version, github } of binaries) await ui.info(`Installed ${command} ${version} from ${github}.`);
     const ignored = ignoredSourcePaths(root);
     if (ignored.length) {
       await ui.warn(`Source of truth is gitignored: ${ignored.join(", ")}. Remove those .gitignore entries so fresh clones include it.`);

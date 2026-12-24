@@ -1,15 +1,18 @@
 import type { CliOptions } from "../cli.js";
 import { jsonDigest } from "../catalog/digest.js";
 import type { EntrySource, Lockfile } from "../lockfile/schema.js";
+import { planBinaries, type BinaryChange } from "../plugins/manage.js";
+import { isManaged } from "../plugins/requirements.js";
 import { prepareEntryUpdate, type PreparedEntry } from "../sources/entry.js";
 import { installedDigest } from "./install.js";
 
-export type UpdateStatus = "updated" | "up-to-date" | "pinned" | "local-changes" | "legacy" | "error";
+export type UpdateStatus = "updated" | "up-to-date" | "pinned" | "local-changes" | "legacy" | "skipped" | "error";
 export interface UpdateReport {
   id: string;
   status: UpdateStatus;
   scope?: "adapter";
   reason?: string;
+  binaries?: BinaryChange[];
   from: EntrySource;
   to?: EntrySource;
   contentChanged?: boolean;
@@ -34,6 +37,7 @@ const isPinned = (source: EntrySource): boolean => source.kind === "github" && /
 // Only update applies the returned prepared entries. Fetching may populate caches.
 export const planUpdates = async (
   options: Pick<CliOptions, "targetRoot" | "source" | "force">, lock: Lockfile, ids: string[],
+  includeBinaries = false,
 ) => {
   const reports: UpdateReport[] = [];
   const pending: { prepared: PreparedEntry; digest: string; report: UpdateReport }[] = [];
@@ -69,10 +73,27 @@ export const planUpdates = async (
         report.reason = "Local or accepted customizations preserved. Review before using --force.";
         continue;
       }
+      // checkSourceUpdates compares only the adapter. Explicit update also
+      // plans releases when the adapter bytes and repository commit are stable.
+      if (includeBinaries && candidate.type === "plugin" && entry.type === "plugin") {
+        if (lock.providers?.length && !lock.providers.includes(entry.provider) &&
+            (candidate.requires.some(isManaged) || entry.requires.some(isManaged))) {
+          report.status = "skipped";
+          report.reason = `${entry.provider} is disabled. Enable it before updating managed binaries.`;
+          delete report.to;
+          continue;
+        }
+        const binaries = await planBinaries(candidate, entry, Boolean(options.source));
+        if (binaries.length) report.binaries = binaries;
+      }
       if (local === digest && !sourceChanged && baseline === digest && pristine === digest) {
         report.status = isPinned(entry.source) ? "pinned" : "up-to-date";
         // A repository-only commit change is not an artifact update.
         delete report.to;
+        if (report.binaries?.some((item) => item.action !== "current")) {
+          candidate.source = entry.source;
+          pending.push({ prepared, digest: local, report });
+        }
         continue;
       }
       if (candidate.type === "mcp" && entry.type === "mcp" && entry.configDigest === digest) {
