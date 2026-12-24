@@ -233,13 +233,21 @@ describe("plugin dependency checking", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("renders dependency versions and an actionable update notice", async () => {
+  it("shows a single binary update and keeps compatibility and installer details in --verbose", async () => {
     setup([requirement()]);
-    vi.mocked(fetch).mockResolvedValue(new Response('{"tag_name":"v0.48.0"}'));
+    vi.stubEnv("NO_COLOR", "1");
+    vi.mocked(fetch).mockImplementation(async () => new Response('{"tag_name":"v0.48.0"}'));
     const { options } = parse(["check", "plugin:demo"]);
     await check({ ...options, targetRoot: root });
-    expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining(`plugin:demo dependency ${command}: outdated — installed 0.27.2; requires >=0.20.0 (compatible); latest 0.48.0`));
-    expect(ui.info).toHaveBeenCalledWith(expect.stringContaining("1 dependency update available"));
+    expect(console.log).toHaveBeenCalledExactlyOnceWith(
+      `↑ plugin:demo  Binary ${command} update available  0.27.2 → 0.48.0\n\n✔ Check passed · 1 entry · No drift detected · 1 update`,
+    );
+    vi.mocked(console.log).mockClear();
+    await check({ ...options, targetRoot: root, verbose: true });
+    const details = vi.mocked(console.log).mock.calls.flat().join("\n");
+    expect(details).toContain(`Binary ${command}: outdated`);
+    expect(details).toContain("Installed 0.27.2 · requires >=0.20.0 (compatible) · latest 0.48.0");
+    expect(details).toContain("Update external binaries with their own installer or package manager.");
     expect(process.exitCode).toBe(0);
   });
 });

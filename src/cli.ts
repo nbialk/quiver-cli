@@ -5,7 +5,7 @@ import { readLockfile } from "./lockfile/io.js";
 import { isProvider, parseEntryId, type Lockfile } from "./lockfile/schema.js";
 import * as ui from "./ui/prompts.js";
 
-// The generated OpenCode entry points import these without invoking main().
+// Generated OpenCode modules import these without invoking main().
 export { managedPaths, notifyManagedUpdates } from "./plugins/startup.js";
 
 export interface CliOptions {
@@ -44,7 +44,6 @@ Commands:
   disable <id>     Turn an MCP server off locally (mcp:<name>, gitignored override)
   enable <id>      Turn a locally disabled MCP server back on
   sync             Regenerate provider configs from .agents/ (warns on drift)
-                   --install restores managed executables from quiver.lock
   providers [a,b]  Change which tools get configs (claude, opencode, codex)
   update [id]      Update installed entries from their own recorded sources
   list             Show installed entries, origins, and MCP tool counts
@@ -62,10 +61,11 @@ Options:
   --empty              Initialize without a catalog or network access (init)
   --json               Machine-readable output (init, add, update, check,
                        migrate, list, inspect, help, version)
-  -V, --verbose        Show full tool lists and description diffs (check);
-                       full tool descriptions (inspect); source details (list)
+  -V, --verbose        Show individual results and diagnostics (check, update),
+                       changed paths (sync), descriptions (inspect) or sources (list)
   --accept             Accept local baselines; requires an id or --all (check)
   --offline            Skip network checks; still check local plugin versions (check)
+  --install            Restore missing managed binaries from quiver.lock (sync)
   --dry-run            Report what would change without writing (update, migrate)
   --providers=a,b      Generate configs only for these tools (init, providers)
   --catalog=<source>   Catalog source for init (e.g. github:owner/repo[/path][#ref])
@@ -109,9 +109,9 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   remove: ["--force"],
   enable: [],
   disable: [],
-  sync: ["--install"],
+  sync: ["--install", "--verbose"],
   providers: ["--providers", "--yes"],
-  update: ["--force", "--yes", "--json", "--dry-run", "--source"],
+  update: ["--force", "--yes", "--json", "--dry-run", "--source", "--verbose"],
   list: ["--json", "--verbose"],
   inspect: ["--json", "--verbose"],
   check: ["--all", "--json", "--verbose", "--accept", "--offline", "--introspect-stdio", "--opencode-status"],

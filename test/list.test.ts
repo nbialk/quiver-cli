@@ -126,7 +126,9 @@ describe("list", () => {
       expect(output).toContain(heading);
     }
     expect(output).toContain("2.0.0");
-    expect(output).toContain("✓");
+    expect(output).toContain("✔");
+    expect(output).toEqual(output.trimEnd());
+    expect(output).not.toMatch(/^\n|\n{3}/);
     expect(output).toContain("disabled");
     expect(output).not.toContain("github:");
     expect(output).not.toContain("https://docs.example");
@@ -156,7 +158,8 @@ describe("list", () => {
     writeLockfile(dir, lock);
     await invoke();
     const output = vi.mocked(ui.block).mock.calls[0]![0].join("\n");
-    expect(output).toContain("dependency quiver-nonexistent-test-binary: missing");
+    expect(output).toContain("Binary quiver-nonexistent-test-binary missing from PATH");
+    expect(output.match(/quiver-nonexistent-test-binary/g)).toHaveLength(1);
   });
 
   it("marks normalized V1 entries as legacy without inferring current provenance", async () => {

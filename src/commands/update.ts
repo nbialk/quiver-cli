@@ -4,72 +4,82 @@ import { repoCatalogExists } from "../catalog/repo.js";
 import { readLockfile, requireV2Lockfile } from "../lockfile/io.js";
 import { writeProviders } from "../providers/write.js";
 import { installBinaries } from "../plugins/binaries.js";
-import { checkDependency, dependencyLabel } from "../plugins/check.js";
+import { checkDependency, type DependencyReport } from "../plugins/check.js";
 import { isManaged } from "../plugins/requirements.js";
 import * as ui from "../ui/prompts.js";
+import { count, dependencyRow, formatReport, shortReason, type ReportRow } from "../ui/report.js";
 import { installPreparedEntry } from "./install.js";
 import { inspectLocalEntries } from "./locksync.js";
 import { planUpdates, type UpdateReport, type UpdateStatus } from "./update-plan.js";
 
-const printReports = (reports: UpdateReport[], dryRun: boolean, providerError?: string): void => {
-  const color = ui.palette();
-  const labels: Record<UpdateStatus, string> = {
-    updated: dryRun ? "Update available" : "Updated",
-    "up-to-date": "Up to date",
-    pinned: "Pinned",
-    skipped: "Skipped",
-    "local-changes": "Local changes preserved",
-    legacy: "Legacy source",
-    error: "Failed",
+const printReports = (
+  reports: UpdateReport[], dependencies: DependencyReport[],
+  { dryRun, verbose }: CliOptions, providerError?: string,
+): void => {
+  const labels: Record<UpdateStatus, Pick<ReportRow, "level" | "message">> = {
+    updated: dryRun ? { level: "update", message: "Update available" } : { level: "success", message: "Updated" },
+    "up-to-date": { level: "success", message: "Up to date" },
+    pinned: { level: "skipped", message: "Pinned" },
+    skipped: { level: "skipped", message: "Skipped (provider disabled)" },
+    "local-changes": { level: "warning", message: "Local changes preserved" },
+    legacy: { level: "warning", message: "Unverified legacy source" },
+    error: { level: "error", message: "Update failed" },
   };
-  const marker = (status: UpdateStatus): string => status === "error"
-    ? color.red("✖") : status === "legacy" || status === "local-changes"
-      ? color.yellow("⚠") : color.green("✔");
-  const width = reports.reduce((max, item) => Math.max(max, item.id.length), 0);
-  const reasons = new Map<string, UpdateReport[]>();
+  const rows: ReportRow[] = [];
+  const notes = new Set<string>();
+  const changes = new Set<string>();
   for (const item of reports) {
-    if (item.reason) {
-      const group = reasons.get(item.reason) ?? [];
-      group.push(item);
-      reasons.set(item.reason, group);
-    }
-  }
-  const detail = (reason: string): string => reason.split(/\r?\n/).map((line) => `    ${line}`).join("\n");
-  const lines: string[] = [];
-  for (const item of reports) {
-    lines.push(`  ${marker(item.status)} ${item.id.padEnd(width)}   ${item.scope === "adapter" ? "Adapter: " : ""}${labels[item.status]}`);
     for (const binary of item.binaries ?? []) {
+      if (binary.action === "current" || item.status === "error") continue;
+      changes.add(`${item.id}:${binary.command}`);
       const versions = binary.from && binary.from !== binary.to ? `${binary.from} → ${binary.to}` : binary.to;
-      const action = dryRun || binary.action === "current" ? binary.action : "installed";
-      lines.push(`      ${binary.command}: ${versions} (${item.status === "error" ? "failed" : action})`);
+      const action = dryRun ? `Would ${binary.action}` : "Installed";
+      rows.push({
+        id: item.id, level: dryRun ? "update" : "success",
+        message: `${action} ${binary.command} ${versions}`,
+      });
     }
-    if (item.reason && reasons.get(item.reason)!.length === 1) lines.push(detail(item.reason));
-  }
-  for (const [reason, items] of reasons) {
-    if (items.length > 1) {
-      lines.push("", `  ${marker(items[0]!.status)} ${items.map((item) => item.id).join(", ")}`, detail(reason));
+    if (!verbose && (item.status === "up-to-date" || item.status === "pinned")) continue;
+    // Failures before a candidate was prepared are read-only. Failed writes
+    // can include recovery paths that must stay visible even in compact mode.
+    if (!verbose && item.status === "error" && !item.to) {
+      rows.push({ id: item.id, level: "error", message: shortReason(item.reason, "Source check failed") });
+      continue;
     }
+    const { level, message } = labels[item.status];
+    rows.push({
+      id: item.id, level, message: item.scope === "adapter" ? `Adapter: ${message}` : message,
+      detail: item.status === "error" ? item.reason : undefined,
+    });
+    if (item.reason && item.status !== "error" && verbose) notes.add(item.reason);
   }
-  if (providerError) lines.push("", `  ${color.red("✖")} Provider sync failed`, detail(providerError));
-  if (!reports.length) lines.push("  No installed entries to update.");
-  if (reports.some((item) => item.scope === "adapter" && !item.binaries)) {
-    lines.push("", "  Plugin statuses cover adapter sources; external dependency versions are reported separately.");
+  if (providerError) rows.push({ id: "providers", level: "error", message: "Sync failed", detail: providerError });
+  for (const dependency of dependencies) {
+    if (!verbose && changes.has(`${dependency.id}:${dependency.command}`)) continue;
+    const row = dependencyRow(dependency, verbose);
+    if (verbose || row.level !== "success") rows.push(row);
+  }
+  if (verbose && dependencies.some((item) => !item.managed && item.freshness === "outdated")) {
+    notes.add("Update external binaries with their own installer or package manager.");
   }
 
-  const count = (status: UpdateStatus): number => reports.filter((item) => item.status === status).length;
-  const binaries = reports.filter((report) => report.status !== "error").flatMap((report) => report.binaries ?? []).filter((item) => item.action !== "current");
-  const summary = [
-    `${count("updated")} ${dryRun ? `update${count("updated") === 1 ? "" : "s"} available` : "updated"}`,
-    ...(binaries.length ? [`${binaries.length} managed ${binaries.length === 1 ? "binary" : "binaries"} ${dryRun ? "to install" : "installed"}`] : []),
-    `${count("up-to-date")} up to date`,
-    ...(count("pinned") ? [`${count("pinned")} pinned`] : []),
-    ...(count("skipped") ? [`${count("skipped")} skipped`] : []),
-    `${count("legacy") + count("local-changes")} needs attention`,
-    `${count("error")} failed`,
-    ...(providerError ? ["provider sync failed"] : []),
-  ];
-  lines.push("", `${dryRun ? "Dry run" : "Done"}: ${summary.join(" · ")}`);
-  ui.block(lines);
+  const total = (status: UpdateStatus) => reports.filter((item) => item.status === status).length;
+  const updated = total("updated");
+  const current = total("up-to-date");
+  const pinned = total("pinned");
+  const failed = total("error");
+  const blocked = total("legacy") + total("local-changes");
+  const summary = [dryRun ? "Dry run" : "Done"];
+  if (!reports.length) summary.push("No installed entries to update");
+  if (updated) summary.push(dryRun ? `${count(updated, "update")} available` : `${updated} updated`);
+  if (changes.size) summary.push(`${count(changes.size, "binary", "binaries")} ${dryRun ? "to install" : "installed"}`);
+  if (current) summary.push(`${count(current, "source")} up to date`);
+  if (pinned) summary.push(`${pinned} pinned`);
+  if (total("skipped")) summary.push(`${total("skipped")} skipped`);
+  if (blocked) summary.push(`${blocked} blocked`);
+  if (failed) summary.push(`${failed} failed`);
+  if (providerError) summary.push("Provider sync failed");
+  ui.block(formatReport(rows, summary.join(" · "), [...notes]));
 };
 
 export const update = async (options: CliOptions): Promise<void> => {
@@ -82,8 +92,9 @@ export const update = async (options: CliOptions): Promise<void> => {
   }
   const ids = options.positionals[0]
     ? [resolveInstalledId(options.positionals[0], lock)] : Object.keys(lock.entries).sort();
-  if (!options.json) ui.block([options.dryRun ? "Checking for updates (dry run)…" : "Updating installed components…", ""]);
-  const { reports, pending } = await planUpdates(options, lock, ids, true);
+  const progress = await ui.progress(!options.json);
+  progress.update(options.dryRun ? "Checking for updates…" : "Planning updates…");
+  const { reports, pending } = await planUpdates(options, lock, ids, true).finally(progress.clear);
 
   let contentApplied = false;
   if (!options.dryRun) {
@@ -114,7 +125,7 @@ export const update = async (options: CliOptions): Promise<void> => {
     const report = reports.find((item) => item.id === id);
     return Promise.all(entry.requires.map((requirement) => {
       if (!isManaged(requirement)) return checkDependency(id, requirement, !options.offline);
-      // Reuse the planned lookup. Never run a freshly downloaded executable during installation.
+      // Reuse the planned lookup without executing a freshly downloaded binary.
       const latest = report?.binaries?.find((item) => item.command === requirement.command)?.to;
       return checkDependency(id, requirement, false, entry.binaries, { latest });
     }));
@@ -130,16 +141,7 @@ export const update = async (options: CliOptions): Promise<void> => {
       errors, reports, pluginDependencies, ...(providerError ? { providerError } : {}),
     }, null, 2));
   } else {
-    printReports(reports, options.dryRun, providerError);
-    for (const dependency of pluginDependencies) {
-      if (["missing", "incompatible", "unknown", "outdated"].includes(dependency.status)) {
-        await ui.warn(dependencyLabel(dependency));
-      } else {
-        await ui.info(dependencyLabel(dependency));
-      }
-    }
-    const outdated = pluginDependencies.filter((item) => !item.managed && item.freshness === "outdated").length;
-    if (outdated) await ui.info(`${outdated} dependency update${outdated === 1 ? "" : "s"} available; update external binaries with their own installer or package manager.`);
+    printReports(reports, pluginDependencies, options, providerError);
   }
   if (!ok) process.exitCode = errors.length || providerError ? 2 : 1;
 };

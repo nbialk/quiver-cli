@@ -120,15 +120,3 @@ export const checkDependency = async (
   }
   return report;
 };
-
-export const dependencyLabel = (item: DependencyReport): string => {
-  const details = [
-    item.managed ? `managed by Quiver${item.lockedVersion ? `, locked ${item.lockedVersion}` : ""}` : undefined,
-    item.installedVersion ? `installed ${item.installedVersion}` : undefined,
-    item.minVersion ? `requires >=${item.minVersion} (${item.compatibility})` : undefined,
-    item.latestVersion ? `latest ${item.latestVersion}` : undefined,
-    item.freshness === "not-checked" && item.installedVersion ? "freshness not checked" : undefined,
-    item.reason,
-  ].filter(Boolean);
-  return `${item.id} dependency ${item.command}: ${item.status}${details.length ? ` — ${details.join("; ")}` : ""}`;
-};

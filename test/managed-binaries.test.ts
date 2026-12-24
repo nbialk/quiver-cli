@@ -301,6 +301,40 @@ describe("managed GitHub binaries", () => {
     expect(entry().binaries?.demo?.version).toBe("1.0.0");
   });
 
+  it("shows a single actionable update for managed binaries in compact reports", async () => {
+    vi.stubEnv("NO_COLOR", "1");
+    await install();
+    fixture("1.1.0");
+    const output = () => vi.mocked(console.log).mock.calls.flat().join("\n");
+    vi.mocked(console.log).mockClear();
+    await check(options("check", id));
+    expect(output()).toContain("Binary update available  1.0.0 → 1.1.0");
+    expect(output()).toContain("Run: quiver-cli update plugin:demo");
+    vi.mocked(console.log).mockClear();
+    await check(options("check", id, "--verbose"));
+    expect(output()).toContain("Quiver pin 1.0.0");
+    expect(output()).not.toContain("installer or package manager");
+    vi.mocked(console.log).mockClear();
+    await update(options("update", id, "--dry-run"));
+    expect(output()).toContain("Would update demo 1.0.0 → 1.1.0");
+    expect(output().match(/1\.0\.0 → 1\.1\.0/g)).toHaveLength(1);
+    vi.mocked(console.log).mockClear();
+    await update(options("update", id));
+    expect(output()).toContain("Installed demo 1.0.0 → 1.1.0");
+    expect(output()).toContain("1 binary installed");
+  });
+
+  it("directs a missing managed binary to sync, even on a host with a PATH installation", async () => {
+    await install();
+    vi.stubEnv("PATH", dirname(installed()));
+    vi.stubEnv("XDG_CACHE_HOME", join(base, "empty-cache"));
+    vi.mocked(console.log).mockClear();
+    await check(options("check", id, "--offline"));
+    const message = vi.mocked(console.log).mock.calls.flat().join("\n");
+    expect(message).toContain("Binary missing · quiver-cli sync --install");
+    expect(message).not.toContain("missing from PATH");
+  });
+
   it("keeps a failed release observation distinct from a current version", async () => {
     await install();
     fetchMock.mockResolvedValueOnce(new Response("", { status: 403 }));
