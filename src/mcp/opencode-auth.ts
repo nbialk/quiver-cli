@@ -35,6 +35,7 @@ const normalizeUrl = (url: string): string =>
 export const findOpencodeToken = (
   name: string,
   url: string,
+  exactEndpoint = false,
 ): OpencodeTokenResult => {
   let data: unknown;
   try {
@@ -47,7 +48,7 @@ export const findOpencodeToken = (
   const entries = data as Record<string, OpencodeAuthEntry | undefined>;
   const target = normalizeUrl(url);
   const namedEntry = entries[name];
-  const entry =
+  const entry = exactEndpoint ? (namedEntry?.serverUrl === url ? namedEntry : undefined) :
     Object.values(entries).find(
       (e) => e?.serverUrl && normalizeUrl(e.serverUrl) === target,
     ) ?? (namedEntry?.serverUrl === undefined ? namedEntry : undefined);

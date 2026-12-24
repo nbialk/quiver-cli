@@ -10,7 +10,6 @@ const baseInputs = (
   targetRoot: "/tmp/project",
   agentsRoot: "/tmp/project/.agents",
   selected: { skills: [], commands: [], mcp: [], plugins: [] },
-  mcpServers: {},
   rawMcpServers,
   claudeSettings: null,
   opencodeConfig: null,

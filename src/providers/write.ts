@@ -3,7 +3,7 @@ import { basename, relative, resolve } from "node:path";
 
 import type { Catalog, McpServer } from "../catalog/discover.js";
 import { PROVIDERS, type Lockfile, type Provider } from "../lockfile/schema.js";
-import { interpolateEnvVars, loadEnvLocal } from "../secrets/interpolate.js";
+import { collectEnvVars } from "../secrets/interpolate.js";
 import type { ProviderInputs, ProviderPlan } from "./claude.js";
 import { planClaude } from "./claude.js";
 import { planCodex } from "./codex.js";
@@ -45,7 +45,6 @@ const buildPlan = (
   symlinks: SymlinkOutput[];
   managedDirs: ManagedDir[];
 } => {
-  loadEnvLocal(targetRoot);
   const selected = resolveSelection(catalog, lock);
 
   // Locally disabled servers (.agents/config.local.json) are left out of all
@@ -56,17 +55,17 @@ const buildPlan = (
     selected.mcp = selected.mcp.filter((m) => !disabled.has(m.name));
   }
 
-  // Only include MCP servers that are actually selected in the lockfile.
   const rawMcpServers: Record<string, McpServer> = {};
   for (const mcp of selected.mcp) rawMcpServers[mcp.name] = mcp.server;
-  const mcpServers = interpolateEnvVars(rawMcpServers, onMissingEnv);
+  for (const name of collectEnvVars(rawMcpServers)) {
+    if (!process.env[name]) onMissingEnv(name);
+  }
 
   const agentsRoot = resolve(targetRoot, ".agents");
   const inputs: ProviderInputs = {
     targetRoot,
     agentsRoot,
     selected,
-    mcpServers,
     rawMcpServers,
     claudeSettings: catalog.config.claude?.settings ?? null,
     opencodeConfig: catalog.config.opencode ?? null,
@@ -81,7 +80,7 @@ const buildPlan = (
   const planByProvider: Record<Provider, ProviderPlan> = {
     claude: planClaude(inputs),
     // A deselected provider may clean up only marker-owned TUI settings.
-    opencode: planOpenCode(active.includes("opencode") ? inputs : { ...inputs, tuiConfig: null }),
+    opencode: planOpenCode(active.includes("opencode") ? inputs : { ...inputs, tuiConfig: null, rawMcpServers: {} }),
     codex: planCodex(inputs),
   };
   const plans: ProviderPlan[] = [];
@@ -147,8 +146,8 @@ export const writeProviders = (
   }
   if (missing.size) {
     console.warn(
-      `Warning: unset env vars left un-interpolated: ${[...missing].join(", ")}. ` +
-        `Set them in .env.local and re-run quiver-cli sync.`,
+      `Warning: export these variables in the client environment: ${[...missing].join(", ")}. ` +
+        `Quiver checks can also read .env.local.`,
     );
   }
   if (skipped.size) {

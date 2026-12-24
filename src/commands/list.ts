@@ -27,6 +27,7 @@ const padCell = (text: string, width: number, color: (s: string) => string): str
   color(text.padEnd(width));
 
 const origin = (source: EntrySource): string => {
+  if (source.kind === "builtin") return `built into quiver-cli ${source.version}`;
   if (source.kind === "github") {
     return `github:${source.repo}${source.path ? `/${source.path}` : ""}#${source.ref ?? "default"} @ ${source.commit.slice(0, 12)}`;
   }

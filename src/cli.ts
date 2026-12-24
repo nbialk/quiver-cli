@@ -65,7 +65,7 @@ Options:
   --providers=a,b      Generate configs only for these tools (init, providers)
   --catalog=<source>   Catalog source for init (e.g. github:owner/repo[/path][#ref])
   --source=<source>    Retarget one installed entry (update <id> only);
-                       github:owner/repo[/path][#ref] or local:/absolute/path
+                       builtin (MCP), github:owner/repo[/path][#ref] or local:/absolute/path
   --name=<alias>       Set the installed name for a direct GitHub add
   --introspect-stdio   Allow introspecting stdio MCP servers (runs foreign code)
   --opencode-status    On HTTP auth failure, query the same-named OpenCode V2 entry
@@ -231,8 +231,11 @@ export const parse = (
   if (options.source) {
     const github = options.source.startsWith("github:") && options.source !== "github:";
     const local = options.source.startsWith("local:") && isAbsolute(options.source.slice("local:".length));
-    if (!count || (!github && !local)) {
-      throw cliError("usage", "--source requires update <id> and a github: source or local:/absolute/path.");
+    if (options.source === "builtin" && options.positionals[0]?.includes(":") && !options.positionals[0].startsWith("mcp:")) {
+      throw cliError("usage", "Only MCP servers can use --source=builtin.");
+    }
+    if (!count || (!github && !local && options.source !== "builtin")) {
+      throw cliError("usage", "--source requires update <id> and builtin, a github: source or local:/absolute/path.");
     }
   }
   if (options.name && (!options.positionals[0]?.startsWith("github:") || !parseEntryId(`skill:${options.name}`) || options.all)) {

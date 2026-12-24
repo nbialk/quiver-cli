@@ -38,11 +38,9 @@ export const installedDigest = (
 };
 
 // Check identities without loading unrelated skill content or broken plugins.
-export const validateAdditions = (
-  targetRoot: string,
-  lock: Lockfile,
-  prepared: PreparedEntry[],
-): void => {
+export const occupiedEntries = (
+  targetRoot: string, lock: Lockfile, skills: boolean, commands: boolean,
+): Map<string, string> => {
   const root = resolve(targetRoot, ".agents");
   const { config } = inspectLocalEntries(targetRoot, { ...lock, entries: {} }).catalog;
   const occupied = new Map(Object.keys(lock.entries).map((id) => [id.toLowerCase(), id]));
@@ -53,7 +51,7 @@ export const validateAdditions = (
       occupied.set(`${type}:${name}`.toLowerCase(), `${type}:${name}`);
     }
   }
-  if (prepared.some(({ entry }) => entry.type === "skill")) {
+  if (skills) {
     const pending = [resolve(root, "skills")];
     while (pending.length) {
       const dir = pending.pop()!;
@@ -70,7 +68,7 @@ export const validateAdditions = (
       }
     }
   }
-  if (prepared.some(({ entry }) => entry.type === "command")) {
+  if (commands) {
     const dir = resolve(root, "commands");
     assertSafeMutationPath(targetRoot, dir, "Local commands");
     if (lstatSync(dir, { throwIfNoEntry: false })) {
@@ -80,6 +78,17 @@ export const validateAdditions = (
       }
     }
   }
+  return occupied;
+};
+
+export const validateAdditions = (
+  targetRoot: string,
+  lock: Lockfile,
+  prepared: PreparedEntry[],
+): void => {
+  const root = resolve(targetRoot, ".agents");
+  const occupied = occupiedEntries(targetRoot, lock,
+    prepared.some(({ entry }) => entry.type === "skill"), prepared.some(({ entry }) => entry.type === "command"));
   const paths = ["config.json", "config.local.json", "AGENTS.md", "CLAUDE.md"]
     .map((path) => resolve(root, path).toLowerCase());
   for (const [id, entry] of Object.entries(lock.entries)) {

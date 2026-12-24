@@ -20,6 +20,8 @@ export interface UpdateReport {
 }
 
 const sourceIdentity = (source: EntrySource): string => {
+  // Upgrading the CLI alone is not an update to every MCP.
+  if (source.kind === "builtin") return "builtin";
   if (source.kind === "legacy") return jsonDigest(source);
   const { digest: _digest, ...identity } = source;
   if ("commit" in identity) delete (identity as { commit?: string }).commit;

@@ -1,6 +1,8 @@
 import { lstatSync } from "node:fs";
 import { basename, dirname, isAbsolute, posix, resolve } from "node:path";
 
+import manifest from "../../package.json";
+import { builtinCatalog } from "../catalog/builtin.js";
 import { fileDigest } from "../catalog/digest.js";
 import { loadCatalog, type Catalog } from "../catalog/discover.js";
 import { commandToEntry, mcpToEntry, pluginToEntry, skillToEntry } from "../catalog/entries.js";
@@ -138,7 +140,10 @@ export const prepareCatalogEntry = async (
   }
   if (type === "mcp") {
     const mcp = prepared.mcp.find((item) => item.name === name)!;
-    return { id, entry: mcpToEntry(mcp, entrySource(source, "", mcp.configDigest)), catalog: prepared };
+    const origin: EntrySource = mcp.builtin
+      ? { kind: "builtin", version: manifest.version, digest: mcp.configDigest }
+      : entrySource(source, "", mcp.configDigest);
+    return { id, entry: mcpToEntry(mcp, origin), catalog: prepared };
   }
   const plugin = prepared.plugins.find((item) => item.name === name)!;
   if (installedPath !== undefined && installedPath !== plugin.sourcePath) {
@@ -169,9 +174,12 @@ export const prepareEntryUpdate = async (
     if (current.kind === "legacy") {
       throw new Error(`Cannot update ${id}: legacy provenance is unverified. Use \`quiver-cli update ${id} --source=github:owner/repo[/path][#ref]\` (or local:/absolute/path) to explicitly select its source.`);
     }
-    spec = current.kind === "github"
-      ? githubSource(current)
-      : `local:${sourcePath(current.root, current.path)}`;
+    spec = current.kind === "builtin" ? "builtin" : current.kind === "github"
+      ? githubSource(current) : `local:${sourcePath(current.root, current.path)}`;
+  }
+  if (spec === "builtin") {
+    if (entry.type !== "mcp") throw new Error("Only MCP servers can use --source=builtin.");
+    return prepareCatalogEntry({ source: "builtin", root: "" }, builtinCatalog(), id);
   }
 
   let prepared: PreparedEntry;
