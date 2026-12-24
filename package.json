@@ -11,7 +11,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=20.12.0"
+    "node": ">=22"
   },
   "keywords": [
     "agents",
@@ -28,15 +28,15 @@
     "@clack/prompts": "^1.8.0",
     "@iarna/toml": "^2.2.5",
     "@modelcontextprotocol/sdk": "^1.30.0",
-    "semver": "^7.8.5",
-    "tar": "^7.5.22"
+    "semver": "^7.8.6",
+    "tar": "^8.1.12"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
     "@types/semver": "^7.8.0",
-    "tsup": "^8.5.1",
+    "tsup": "^9.0.0",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.0"
+    "vitest": "^5.0.5"
   },
   "scripts": {
     "build": "tsup",

@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Transform } from "node:stream";
-import { createGunzip, gzipSync } from "node:zlib";
+import { createGunzip, gzipSync, zstdCompressSync } from "node:zlib";
 
 import * as tar from "tar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,19 +36,20 @@ afterEach(() => {
 
 type ArchiveEntry = tar.HeaderData & { content?: string };
 const archive = (entries: ArchiveEntry[], gzip = true): Buffer => {
-  const chunks: Buffer[] = [];
+  const chunks: Uint8Array[] = [];
   for (const entry of entries) {
     const content = Buffer.from(entry.content ?? "");
     const data = { mode: 0o644, type: "File" as const, size: content.length, ...entry };
     const header = new tar.Header({ ...data, type: entry.type === "Unsupported" ? "File" : data.type });
     if (header.encode()) chunks.push(new tar.Pax(data).encode());
+    const block = header.block!;
     if (entry.type === "Unsupported") {
-      header.block![156] = 0x5a;
-      header.block!.fill(0x20, 148, 156);
-      const checksum = header.block!.reduce((sum, byte) => sum + byte, 0);
-      header.block!.write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+      block[156] = 0x5a;
+      block.fill(0x20, 148, 156);
+      const checksum = block.reduce((sum, byte) => sum + byte, 0);
+      block.set(Buffer.from(`${checksum.toString(8).padStart(6, "0")}\0 `, "ascii"), 148);
     }
-    chunks.push(header.block!, content);
+    chunks.push(block, content);
     if (content.length % 512) chunks.push(Buffer.alloc(512 - content.length % 512));
   }
   chunks.push(Buffer.alloc(1024));
@@ -179,9 +180,7 @@ describe("downloadTarball", () => {
     mkdirSync(join(source, "repo"), { recursive: true });
     const filename = "resource-" + "a".repeat(120) + ".md";
     writeFileSync(join(source, "repo", filename), "Resource\n");
-    const chunks: Buffer[] = [];
-    for await (const chunk of tar.c({ cwd: source, gzip: true }, ["repo"])) chunks.push(chunk);
-    fetchMock.mockResolvedValue(new Response(new Uint8Array(Buffer.concat(chunks))));
+    fetchMock.mockResolvedValue(new Response(tar.create({ cwd: source, gzip: true }, ["repo"])));
     expect(await downloadTarball("acme/skills", SHA, dest)).toEqual({ ok: true, value: null });
     expect(readFileSync(join(dest, filename), "utf8")).toBe("Resource\n");
   });
@@ -220,7 +219,7 @@ describe("downloadTarball", () => {
   });
 
   it.each(["FIFO", "CharacterDevice", "BlockDevice", "Unsupported"] as const)("rejects %s entries", async (type) => {
-    archiveResponse([{ path: "repo/special", type }]);
+    archiveResponse([{ path: "repo/file", content: "Hi" }, { path: "repo/special", type }]);
     expect((await downloadTarball("acme/skills", SHA, dir)).ok).toBe(false);
   });
 
@@ -292,9 +291,19 @@ describe("downloadTarball", () => {
     },
   );
 
-  it("rejects nested compression", async () => {
-    fetchMock.mockResolvedValue(new Response(new Uint8Array(gzipSync(archive([{ path: "repo/file", content: "Hi" }])))));
+  it.each([512, 1024])("rejects a tarball missing %i bytes of its end marker", async (missing) => {
+    // A file ending in zeroes must not count towards the two empty trailer blocks.
+    const bytes = archive([{ path: "repo/file", content: "\0".repeat(1024) }], false);
+    fetchMock.mockResolvedValue(new Response(new Uint8Array(bytes.subarray(0, -missing))));
     expect((await downloadTarball("acme/skills", SHA, dir)).ok).toBe(false);
+    expect(existsSync(join(dir, "file"))).toBe(false);
+  });
+
+  it.each([["gzip", gzipSync], ["zstd", zstdCompressSync]] as const)("rejects nested %s compression", async (_, compress) => {
+    const bytes = archive([{ path: "repo/file", content: "Hi" }], false);
+    fetchMock.mockResolvedValue(new Response(new Uint8Array(gzipSync(compress(bytes)))));
+    expect((await downloadTarball("acme/skills", SHA, dir)).ok).toBe(false);
+    expect(existsSync(join(dir, "file"))).toBe(false);
   });
 
   it("times out stalled tarball bodies", async () => {
