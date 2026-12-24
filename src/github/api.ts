@@ -82,7 +82,7 @@ const apiRequest = async <T>(
   }
 };
 
-const readBounded = async (
+export const readBounded = async (
   stream: Readable,
   limit: number,
   signal: AbortSignal,

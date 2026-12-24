@@ -81,7 +81,7 @@ const buildPlan = (
   const planByProvider: Record<Provider, ProviderPlan> = {
     claude: planClaude(inputs),
     // A deselected provider may clean up only marker-owned TUI settings.
-    opencode: planOpenCode(active.includes("opencode") ? inputs : { ...inputs, tuiConfig: null }),
+    opencode: planOpenCode(active.includes("opencode") ? inputs : { ...inputs, tuiConfig: null }, lock),
     codex: planCodex(inputs),
   };
   const plans: ProviderPlan[] = [];

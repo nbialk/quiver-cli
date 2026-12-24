@@ -231,7 +231,7 @@ content, not the discovery catalog or a live remote source.
 | Commands | `.opencode/commands/*` | `.claude/commands/*` links | not supported |
 | MCP | `opencode.json` | `.mcp.json` | `.codex/config.toml` |
 | Settings | `.opencode/tui.json` (V1 only) | `.claude/settings.json` | none |
-| Plugins | `.opencode/plugins/*` links | none | none |
+| Plugins | `.opencode/plugins/*` links or generated V2 packages | none | none |
 | Guide | `AGENTS.md` link | `CLAUDE.md` link | native `AGENTS.md` |
 
 When `.agents/AGENTS.md` exists, root `AGENTS.md` links to it and `CLAUDE.md`
@@ -248,15 +248,52 @@ it no longer accepts `--providers`.
 `claude.settings` becomes `.claude/settings.json`, and `shared` stays local.
 OpenCode V2 reads global CLI settings from `$XDG_CONFIG_HOME/opencode/cli.json`
 (default `~/.config/opencode/cli.json`); Quiver does not write this file.
-The catalog's `plugin:rtk` adapter requires RTK installed separately; `check`
-verifies its binary is on `PATH`. Plugin results from `update` explicitly refer
-to the **adapter source**, not the external binary. JSON update reports mark
-plugin entries with `"scope": "adapter"`.
+
+### Managed plugin binaries
+
+Quiver can install a plugin's executables alongside its adapter. For example,
+with a catalog that declares managed RTK assets:
+
+```bash
+quiver-cli add plugin:rtk                # install the adapter and RTK
+quiver-cli check plugin:rtk              # compare both with upstream now
+quiver-cli update plugin:rtk --dry-run   # preview adapter and binary changes
+quiver-cli update plugin:rtk             # apply the reviewed changes
+quiver-cli sync --install                # restore exact pins after a fresh clone
+```
+
+For an existing PATH-based installation, preview and apply the plugin update
+to adopt the catalog's managed definition. Review local adapter changes first.
+Commit `.agents/` and `quiver.lock`. Each plugin's `binaries` records the
+release tag, version, repository and SHA-256 digest of every configured asset.
+Only the current host's archive is downloaded. Projects can use different
+versions side by side, without changing Homebrew or the user's shell.
+
+`sync` alone stays offline. `sync --install` retrieves missing locked archives
+without looking up newer versions. The cache is under
+`$XDG_CACHE_HOME/quiver/binaries` (default `~/.cache/quiver/binaries`).
+Generated OpenCode files refer to the Quiver installation that created them;
+run `sync` again if you move it. Use the same CLI for setup and checks.
+
+At OpenCode V2 startup, Quiver looks for newer managed binary releases in
+the background. Server and terminal UI share a 24-hour lookup cache per
+repository, including failed attempts. The terminal shows an update toast;
+the server logs the notice. Startup never installs a release or changes the
+project. Set `QUIVER_NO_UPDATE_NOTIFIER=1` to disable these checks. CI also
+skips them. Explicit online `check` and `update` bypass the startup cache.
+
+`update --json` keeps `"scope": "adapter"` for the adapter status and lists
+binary actions separately in `reports[].binaries`. A binary can change while
+its adapter is current. Managed `pluginDependencies` include `managed: true`
+and `lockedVersion`. `check` and `list` run the pinned executable's version
+probe and report a missing binary or a mismatch even if another version is
+available on `PATH`.
 
 ### Plugin Dependency Versions
 
-Plugin `requires` entries can remain strings (presence checks only), or use
-optional version metadata in the catalog or local `.agents/config.json`:
+Plugin `requires` entries can remain strings (presence checks only), use
+version metadata for external executables, or opt into installation with
+`managed.assets`. An example catalog definition:
 
 ```json
 {
@@ -269,7 +306,15 @@ optional version metadata in the catalog or local `.agents/config.json`:
           "command": "rtk",
           "versionArgs": ["--version"],
           "minVersion": "0.27.2",
-          "latest": { "github": "rtk-ai/rtk" }
+          "latest": { "github": "rtk-ai/rtk" },
+          "managed": {
+            "assets": {
+              "darwin-arm64": "rtk-aarch64-apple-darwin.tar.gz",
+              "darwin-x64": "rtk-x86_64-apple-darwin.tar.gz",
+              "linux-arm64": "rtk-aarch64-unknown-linux-musl.tar.gz",
+              "linux-x64": "rtk-x86_64-unknown-linux-musl.tar.gz"
+            }
+          }
         }
       ]
     }
@@ -277,8 +322,18 @@ optional version metadata in the catalog or local `.agents/config.json`:
 }
 ```
 
-The minimum above is illustrative; choose the version your adapter actually
-requires. Object entries run the named executable from `PATH`, defaulting to
+The minimum above is illustrative. A managed adapter exports
+`withBinaries(paths)`, returning an OpenCode V2 plugin with a `setup` method.
+`paths` maps command names to verified absolute paths. Use those paths for
+child processes and configure the shell hook if a tool emits bare commands.
+Managed tools require a public GitHub repository, stable semantic release tags
+and fixed `.tar.gz` asset names. Each archive must contain a regular file
+named after the command at its root. macOS and Linux on arm64 and x64 are
+supported. Unsupported targets, missing digests, in-place release replacement
+and downgrades fail closed. Review the [security policy](SECURITY.md) before
+adding a source.
+
+Omit `managed` to continue using `PATH`. Version probes default to
 `["--version"]` arguments, directly without a shell, with a five-second timeout
 and a 64 KiB output limit. Version output must contain a full semantic version;
 prereleases retain their SemVer ordering. `minVersion` and `latest` are optional.
@@ -308,8 +363,8 @@ explicitly presence-only; they do not certify a version or release freshness.
 Object requirements without `latest` still check versions and minimums, but
 explicitly report that release freshness was not checked.
 Lookup failures (including rate limits or non-semver release tags) are reported
-as unknown, never current. External binaries are never automatically installed
-or upgraded. After editing local metadata, review it and use
+as unknown. Quiver leaves external, PATH-based tools under their existing
+package manager's control. After editing local metadata, review it and use
 `quiver-cli check plugin:rtk --offline --accept` to record the local baseline.
 
 ### Local Provider Overrides

@@ -5,6 +5,9 @@ import { readLockfile } from "./lockfile/io.js";
 import { isProvider, parseEntryId, type Lockfile } from "./lockfile/schema.js";
 import * as ui from "./ui/prompts.js";
 
+// The generated OpenCode entry points import these without invoking main().
+export { managedPaths, notifyManagedUpdates } from "./plugins/startup.js";
+
 export interface CliOptions {
   targetRoot: string;
   force: boolean;
@@ -13,6 +16,7 @@ export interface CliOptions {
   verbose: boolean;
   accept: boolean;
   offline: boolean;
+  install?: boolean;
   /** From --dry-run - report what would change without writing (update). */
   dryRun: boolean;
   introspectStdio: boolean;
@@ -40,6 +44,7 @@ Commands:
   disable <id>     Turn an MCP server off locally (mcp:<name>, gitignored override)
   enable <id>      Turn a locally disabled MCP server back on
   sync             Regenerate provider configs from .agents/ (warns on drift)
+                   --install restores managed executables from quiver.lock
   providers [a,b]  Change which tools get configs (claude, opencode, codex)
   update [id]      Update installed entries from their own recorded sources
   list             Show installed entries, origins, and MCP tool counts
@@ -86,6 +91,7 @@ const KNOWN_FLAGS = new Set([
   "--verbose",
   "--accept",
   "--offline",
+  "--install",
   "--dry-run",
   "--introspect-stdio",
   "--opencode-status",
@@ -103,7 +109,7 @@ const COMMAND_FLAGS: Record<string, string[]> = {
   remove: ["--force"],
   enable: [],
   disable: [],
-  sync: [],
+  sync: ["--install"],
   providers: ["--providers", "--yes"],
   update: ["--force", "--yes", "--json", "--dry-run", "--source"],
   list: ["--json", "--verbose"],
@@ -177,6 +183,7 @@ export const parse = (
   options.verbose = flags.has("--verbose");
   options.accept = flags.has("--accept");
   options.offline = flags.has("--offline");
+  options.install = flags.has("--install");
   options.dryRun = flags.has("--dry-run");
   options.opencodeStatus = flags.has("--opencode-status");
   options.introspectStdio = flags.has("--introspect-stdio");

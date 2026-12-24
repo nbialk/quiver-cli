@@ -1,6 +1,7 @@
 import type { CliOptions } from "../cli.js";
 import { repoCatalogExists } from "../catalog/repo.js";
 import { readLockfile } from "../lockfile/io.js";
+import { installBinaries } from "../plugins/binaries.js";
 import { formatWriteResult, writeProviders } from "../providers/write.js";
 import * as ui from "../ui/prompts.js";
 import { ignoredSourcePaths } from "./gitignore.js";
@@ -51,6 +52,14 @@ export const sync = async (options: CliOptions): Promise<void> => {
       `Source of truth is gitignored: ${ignored.join(", ")}. ` +
         `Remove those .gitignore entries - a fresh clone would miss them.`,
     );
+  }
+
+  if (options.install) {
+    for (const [id, entry] of Object.entries(lock.entries)) {
+      if (entry.type !== "plugin" || (lock.providers?.length && !lock.providers.includes(entry.provider))) continue;
+      const restored = await installBinaries(id, entry);
+      if (restored.length) await ui.info(`Restored ${restored.join(", ")} from quiver.lock.`);
+    }
   }
 
   const result = writeProviders(options.targetRoot, catalog, lock);

@@ -147,7 +147,7 @@ const runCheck = async (options: CliOptions, progress: ui.Progress): Promise<voi
       }
       for (const requirement of cat.requires) {
         progress.update(`Checking ${id} dependencies…`);
-        const dependency = await checkDependency(id, requirement, !options.offline);
+        const dependency = await checkDependency(id, requirement, !options.offline, entry.binaries);
         progress.clear();
         if (!options.json) await reportDependency(dependency);
         pluginDependencies.push(dependency);
@@ -447,7 +447,11 @@ const report = async (
   }
 
   const summary = summarize(checked);
-  const outdated = pluginDependencies.filter((item) => item.freshness === "outdated").length;
+  const updates = pluginDependencies.filter((item) => item.freshness === "outdated");
+  for (const id of new Set(updates.filter((item) => item.managed).map((item) => item.id))) {
+    await ui.info(`Update the managed binaries with quiver-cli update ${id}.`);
+  }
+  const outdated = updates.filter((item) => !item.managed).length;
   if (outdated) await ui.info(`${outdated} dependency update${outdated === 1 ? "" : "s"} available; update external binaries with their own installer or package manager.`);
   if (result.ok && result.complete) {
     await ui.success(`check passed: ${summary}, no drift detected.`);

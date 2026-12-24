@@ -4,7 +4,9 @@ import { delimiter, resolve } from "node:path";
 import { promisify } from "node:util";
 import { lt, valid } from "semver";
 
-import type { PluginRequirement } from "./requirements.js";
+import { cachedBinary } from "./binaries.js";
+import { latestRelease } from "./releases.js";
+import { isManaged, type BinaryPins, type PluginRequirement } from "./requirements.js";
 
 const execute = promisify(execFile);
 
@@ -13,6 +15,8 @@ export interface DependencyReport {
   command: string;
   status: "present" | "missing" | "compatible" | "incompatible" | "outdated" | "unknown";
   installedVersion?: string;
+  managed?: boolean;
+  lockedVersion?: string;
   minVersion?: string;
   latestVersion?: string;
   compatibility: "not-configured" | "compatible" | "incompatible" | "unknown";
@@ -47,25 +51,9 @@ export const extractVersion = (output: string): string | null => {
   return match ? valid(match[1]) : null;
 };
 
-const latestVersion = async (repo: string): Promise<string> => {
-  const response = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
-    headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!response.ok) throw new Error(`GitHub release lookup failed (HTTP ${response.status})`);
-  const release: unknown = await response.json();
-  if (!release || typeof release !== "object" || !("tag_name" in release) ||
-      typeof release.tag_name !== "string" || ("draft" in release && release.draft) ||
-      ("prerelease" in release && release.prerelease)) {
-    throw new Error("GitHub returned no published full release");
-  }
-  const version = valid(release.tag_name);
-  if (!version) throw new Error("Latest release tag is not a semantic version");
-  return version;
-};
-
 export const checkDependency = async (
   id: string, requirement: PluginRequirement, online: boolean,
+  binaries?: BinaryPins, plan?: { latest?: string },
 ): Promise<DependencyReport> => {
   const command = typeof requirement === "string" ? requirement : requirement.command;
   const minVersion = typeof requirement === "string" ? undefined : requirement.minVersion;
@@ -73,37 +61,58 @@ export const checkDependency = async (
     id, command, status: "present", compatibility: minVersion ? "unknown" : "not-configured",
     freshness: "not-checked", ...(minVersion ? { minVersion } : {}),
   };
-  const executable = findCommand(command);
-  if (!executable) return { ...report, status: "missing", reason: "Executable not found in PATH" };
-  if (typeof requirement === "string") return { ...report, reason: "Presence only; version metadata not configured" };
+  const managed = isManaged(requirement);
+  const pin = managed ? binaries?.[command] : undefined;
+  if (managed) {
+    report.managed = true;
+    report.lockedVersion = pin?.version;
+  }
   try {
-    const { stdout, stderr } = await execute(executable, requirement.versionArgs ?? ["--version"], {
-      encoding: "utf8", timeout: 5000, killSignal: "SIGKILL", maxBuffer: 64 * 1024, windowsHide: true,
-    });
-    const installed = extractVersion(`${stdout}\n${stderr}`);
-    if (!installed) throw new Error("Version command returned no recognizable semantic version");
-    report.installedVersion = installed;
-    if (minVersion) {
-      report.compatibility = lt(installed, minVersion) ? "incompatible" : "compatible";
-      report.status = report.compatibility;
+    const executable = managed ? pin && cachedBinary(command, pin) : findCommand(command);
+    if (!executable) {
+      if (!managed) return { ...report, status: "missing", reason: "Executable not found in PATH" };
+      report.status = "missing";
+      report.reason = pin ? "Run quiver-cli sync --install to restore the locked binary" : `Run quiver-cli update ${id} to lock this binary`;
+    } else if (typeof requirement === "string") {
+      return { ...report, reason: "Presence only; version metadata not configured" };
+    } else {
+      if (plan && pin) {
+        // During update only inspect the verified cache. check/list probe the executable.
+        report.installedVersion = pin.version;
+      } else {
+        const { stdout, stderr } = await execute(executable, requirement.versionArgs ?? ["--version"], {
+          encoding: "utf8", timeout: 5000, killSignal: "SIGKILL", maxBuffer: 64 * 1024, windowsHide: true,
+        });
+        const installed = extractVersion(`${stdout}\n${stderr}`);
+        if (!installed) throw new Error("Version command returned no recognizable semantic version");
+        report.installedVersion = installed;
+      }
+      if (pin && report.installedVersion !== pin.version) {
+        report.compatibility = report.status = "incompatible";
+        report.reason = "Executable version differs from quiver.lock";
+      } else if (minVersion) {
+        report.compatibility = lt(report.installedVersion, minVersion) ? "incompatible" : "compatible";
+        report.status = report.compatibility;
+      }
     }
   } catch (error) {
     report.status = "unknown";
     report.reason = `Installed version unknown: ${error instanceof Error ? error.message : String(error)}`;
   }
 
-  if (online && requirement.latest) {
+  if (typeof requirement !== "string" && (online || plan?.latest) && requirement.latest) {
     try {
-      report.latestVersion = await latestVersion(requirement.latest.github);
-      if (report.installedVersion) {
-        report.freshness = lt(report.installedVersion, report.latestVersion) ? "outdated" : "current";
-        if (report.freshness === "outdated" && report.status !== "incompatible") report.status = "outdated";
+      report.latestVersion = plan?.latest ?? (await latestRelease(requirement.latest.github)).version;
+      const baseline = pin?.version ?? report.installedVersion;
+      if (baseline) {
+        report.freshness = lt(baseline, report.latestVersion) ? "outdated" : "current";
+        if (report.freshness === "outdated" && ["present", "compatible"].includes(report.status)) report.status = "outdated";
       } else {
         report.freshness = "unknown";
       }
     } catch (error) {
       report.freshness = "unknown";
-      if (report.status !== "incompatible") report.status = "unknown";
+      if (!["incompatible", "missing"].includes(report.status)) report.status = "unknown";
       report.reason = [report.reason, `Latest version unknown: ${error instanceof Error ? error.message : String(error)}`].filter(Boolean).join(". ");
     }
   } else if (online) {
@@ -114,6 +123,7 @@ export const checkDependency = async (
 
 export const dependencyLabel = (item: DependencyReport): string => {
   const details = [
+    item.managed ? `managed by Quiver${item.lockedVersion ? `, locked ${item.lockedVersion}` : ""}` : undefined,
     item.installedVersion ? `installed ${item.installedVersion}` : undefined,
     item.minVersion ? `requires >=${item.minVersion} (${item.compatibility})` : undefined,
     item.latestVersion ? `latest ${item.latestVersion}` : undefined,
