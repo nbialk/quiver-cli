@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.0.1](https://github.com/nbialk/quiver-cli/compare/v3.0.0...v3.0.1) (2026-12-24)
+
+
+### Documentation
+
+* **brand:** add Quiver logos and icons ([#43](https://github.com/nbialk/quiver-cli/issues/43)) ([ccf0c37](https://github.com/nbialk/quiver-cli/commit/ccf0c376ac84f4c721dbe55ced6c5bfd66acbd29))
+
 ## [3.0.0](https://github.com/nbialk/quiver-cli/compare/v2.5.0...v3.0.0) (2026-12-24)
 
 ### ⚠ BREAKING CHANGES
