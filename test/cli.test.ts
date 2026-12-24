@@ -55,6 +55,12 @@ describe("parse", () => {
     expect(options.verbose).toBe(true);
   });
 
+  it.each(["check", "update", "sync", "list"])("accepts both verbose options for %s", (command) => {
+    for (const flag of ["-V", "--verbose"]) {
+      expect(parse([command, flag])).toMatchObject({ options: { verbose: true }, unknownFlags: [] });
+    }
+  });
+
   it("accepts known value flags", () => {
     const { options, unknownFlags } = parse([
       "init",

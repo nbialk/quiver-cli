@@ -16,8 +16,12 @@ import * as ui from "../src/ui/prompts.js";
 vi.mock("../src/catalog/resolve.js", () => ({ resolveCatalog: vi.fn() }));
 vi.mock("../src/commands/gitignore.js", () => ({ ignoredSourcePaths: () => [] }));
 vi.mock("../src/mcp/introspect.js", () => ({ introspect: vi.fn() }));
-vi.mock("../src/providers/write.js", () => ({ writeProviders: vi.fn(), formatWriteResult: () => [] }));
-vi.mock("../src/ui/prompts.js", () => ({ error: vi.fn(), warn: vi.fn(), success: vi.fn(), block: vi.fn() }));
+vi.mock(import("../src/providers/write.js"), async (importOriginal) => ({
+  ...await importOriginal(), writeProviders: vi.fn(),
+}));
+vi.mock(import("../src/ui/prompts.js"), async (importOriginal) => ({
+  ...await importOriginal(), error: vi.fn(), block: vi.fn(),
+}));
 
 let repoDir: string;
 
@@ -91,6 +95,7 @@ const options = (overrides: Partial<CliOptions> = {}): CliOptions => ({
 
 beforeEach(() => {
   process.exitCode = 0;
+  vi.stubEnv("NO_COLOR", "1");
   vi.clearAllMocks();
   vi.mocked(writeProviders).mockReturnValue({ generated: [], linked: [], removed: [] });
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Unexpected network request")));
@@ -102,10 +107,20 @@ afterEach(() => {
   expect(introspect).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   process.exitCode = 0;
 });
 
 describe("sync", () => {
+  it("summarizes changes and reserves the relative path list for --verbose", async () => {
+    setup(2);
+    vi.mocked(writeProviders).mockReturnValue({ generated: [join(repoDir, "opencode.json")], linked: [], removed: [] });
+    await sync(options());
+    expect(ui.block).toHaveBeenCalledExactlyOnceWith(["✔ Synced · 1 generated"]);
+    await sync(options({ verbose: true }));
+    expect(ui.block).toHaveBeenLastCalledWith(["  generated:", "    - opencode.json", "", "✔ Synced · 1 generated"]);
+  });
+
   it.each([1, 2] as const)("generates from local edits without changing V%s lock bytes or local overlays/roots", async (version) => {
     const { root, config } = setup(version);
     const lockBytes = readFileSync(join(repoDir, "quiver.lock"), "utf8");
@@ -131,8 +146,9 @@ describe("sync", () => {
     expect(catalog.mcp[0]!.server).toEqual(config.mcpServers!.demo);
     expect(catalog.plugins[0]!.requires).toEqual(["node"]);
     expect(passedLock).toEqual(beforeLock);
-    for (const id of Object.keys(beforeLock.entries)) expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining(id));
-    expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining("Baselines were not changed"));
+    const lines = vi.mocked(ui.block).mock.calls[0]![0];
+    for (const id of Object.keys(beforeLock.entries)) expect(lines.some((line) => line.startsWith(`⚠ ${id} `))).toBe(true);
+    expect(lines.at(-1)).toContain("Baselines unchanged");
     expect(process.exitCode).toBe(0);
   });
 
@@ -148,8 +164,10 @@ describe("sync", () => {
     await sync(options());
 
     expect(readFileSync(join(repoDir, "quiver.lock"), "utf8")).toBe(before);
-    expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining("missing local entries"));
-    for (const id of ["skill:demo", "command:demo", "plugin:demo", "mcp:demo"]) expect(ui.warn).toHaveBeenCalledWith(expect.stringContaining(id));
+    const lines = vi.mocked(ui.block).mock.calls[0]![0];
+    for (const id of ["skill:demo", "command:demo", "plugin:demo", "mcp:demo"]) {
+      expect(lines).toContain(`⚠ ${id.padEnd(12)}  Missing local entry`);
+    }
     expect(writeProviders).toHaveBeenCalledTimes(1);
     expect(vi.mocked(writeProviders).mock.calls[0]![1]).toMatchObject({ skills: [], commands: [], plugins: [], mcp: [] });
   });
@@ -174,7 +192,9 @@ describe("sync", () => {
     await sync(options());
 
     expect(readFileSync(join(repoDir, "quiver.lock"), "utf8")).toBe(before);
-    expect(ui.error).toHaveBeenCalledWith(expect.stringContaining("Unsafe local entries"));
+    const lines = vi.mocked(ui.block).mock.calls[0]![0];
+    expect(lines[0]).toBe("✖ skill:demo  Unsafe local entry");
+    expect(lines.at(-1)).toBe("Sync blocked");
     expect(writeProviders).not.toHaveBeenCalled();
     expect(process.exitCode).toBe(1);
   });

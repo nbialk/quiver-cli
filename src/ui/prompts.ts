@@ -158,18 +158,23 @@ export interface Progress {
   clear: () => void;
 }
 
-// Transient progress on terminals, plain lines in CI/pipes, silent for JSON.
+// Progress is transient. Piped/CI output contains only the report.
 export const progress = async (enabled: boolean): Promise<Progress> => {
-  if (!enabled) return { update: () => {}, clear: () => {} };
-  const clack = process.stdout.isTTY ? await loadClack() : null;
-  if (!clack) return {
-    update: (message) => console.log(`  ${message}`),
-    clear: () => {},
-  };
-  const pending = clack.spinner({ indicator: "timer", output: process.stdout });
+  // Some pseudo-terminals report zero columns, which makes the spinner wrap
+  // every character onto its own line. Leave room for the frame and timer.
+  const reserved = 14;
+  const interactive = enabled && process.stdout.isTTY && process.stdout.columns > reserved &&
+    !["1", "true"].includes(process.env.CI ?? "");
+  const clack = interactive ? await loadClack() : null;
+  if (!clack) return { update: () => {}, clear: () => {} };
+  const pending = clack.spinner({
+    withGuide: false, indicator: "timer", styleFrame: palette().cyan, output: process.stdout,
+  });
   let active = false;
   return {
     update: (message) => {
+      const max = Math.max(1, process.stdout.columns - reserved);
+      if (message.length > max) message = `${message.slice(0, max - 1)}…`;
       if (active) pending.message(message);
       else {
         pending.start(message);

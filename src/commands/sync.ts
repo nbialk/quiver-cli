@@ -3,6 +3,7 @@ import { repoCatalogExists } from "../catalog/repo.js";
 import { readLockfile } from "../lockfile/io.js";
 import { formatWriteResult, writeProviders } from "../providers/write.js";
 import * as ui from "../ui/prompts.js";
+import { formatReport, marker, type ReportRow } from "../ui/report.js";
 import { ignoredSourcePaths } from "./gitignore.js";
 import { inspectLocalEntries } from "./locksync.js";
 
@@ -27,36 +28,34 @@ export const sync = async (options: CliOptions): Promise<void> => {
   }
 
   const { catalog, drift, missing, unsafe } = inspectLocalEntries(options.targetRoot, lock);
-  if (missing.length) {
-    await ui.warn(
-      `Lockfile references missing local entries: ${missing.map((item) => item.id).join(", ")}. ` +
-        `Run \`quiver-cli remove <id>\` to drop them.`,
-    );
-  }
+  const rows: ReportRow[] = missing.map(({ id, reason }) => ({
+    id, level: "warning", message: "Missing local entry", detail: options.verbose ? reason : undefined,
+  }));
+  const c = ui.palette();
   if (unsafe.length) {
-    await ui.error(`Unsafe local entries:\n  - ${unsafe.map((item) => `${item.id}: ${item.reason}`).join("\n  - ")}`);
+    for (const { id, reason } of unsafe) {
+      rows.push({ id, level: "error", message: "Unsafe local entry", detail: reason });
+    }
+    ui.block(formatReport(rows, c.red("Sync blocked")));
     process.exitCode = 1;
     return;
   }
-  if (drift.length) {
-    await ui.warn(
-      `Local drift detected:\n  - ${drift.map((item) => `${item.id}: ${item.kind} changed`).join("\n  - ")}\n` +
-        "Baselines were not changed. Use `quiver-cli check <id> --accept` to accept local changes.",
-    );
+  for (const { id, kind } of drift) {
+    rows.push({ id, level: "warning", message: kind === "config" ? "MCP definition changed" : "Local content changed" });
   }
-
-  const ignored = ignoredSourcePaths(options.targetRoot);
-  if (ignored.length) {
-    await ui.warn(
-      `Source of truth is gitignored: ${ignored.join(", ")}. ` +
-        `Remove those .gitignore entries - a fresh clone would miss them.`,
-    );
+  for (const id of ignoredSourcePaths(options.targetRoot)) {
+    rows.push({ id, level: "warning", message: "Ignored by Git · remove from .gitignore" });
   }
 
   const result = writeProviders(options.targetRoot, catalog, lock);
-  await ui.success(
-    `Synced: ${result.generated.length} generated, ${result.linked.length} linked, ${result.removed.length} removed`,
-  );
-  const detail = formatWriteResult(options.targetRoot, result);
-  if (detail.length) ui.block(detail);
+  const summary = [`${marker("success", c)} Synced`];
+  for (const key of ["generated", "linked", "removed"] as const) {
+    if (result[key].length) summary.push(`${result[key].length} ${key}`);
+  }
+  if (summary.length === 1) summary.push("No changes");
+  if (drift.length) summary.push("Baselines unchanged");
+  const notes = options.verbose ? formatWriteResult(options.targetRoot, result) : [];
+  if (options.verbose && missing.length) notes.push("Remove missing entries with quiver-cli remove <id>");
+  if (options.verbose && drift.length) notes.push("After review, accept local changes with quiver-cli check <id> --accept");
+  ui.block(formatReport(rows, summary.join(" · "), notes));
 };

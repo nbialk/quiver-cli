@@ -10,10 +10,10 @@ import {
   type SkillEntry,
 } from "../lockfile/schema.js";
 import { formatTokens, sumTokens } from "../mcp/tokens.js";
-import { requirementLabel } from "../plugins/requirements.js";
-import { checkDependency, dependencyLabel } from "../plugins/check.js";
+import { checkDependency } from "../plugins/check.js";
 import { disabledMcpServers } from "../providers/local-config.js";
 import * as ui from "../ui/prompts.js";
+import { dependencyRow, marker } from "../ui/report.js";
 
 const truncate = (s: string, max: number): string => {
   const flat = s.replace(/\s+/g, " ").trim();
@@ -136,7 +136,11 @@ export const list = async (options: CliOptions): Promise<void> => {
 
   const c = ui.palette();
   const term = process.stdout.columns ?? 80;
-  const lines: string[] = [""];
+  const lines: string[] = [];
+  const section = (heading: string) => {
+    if (lines.length) lines.push("");
+    lines.push(`  ${c.bold(heading)}`);
+  };
 
   if (skills.length) {
     const nameW = Math.max(...skills.map((e) => e.name.length));
@@ -148,7 +152,7 @@ export const list = async (options: CliOptions): Promise<void> => {
     );
     // 4 indent + nameW + 1 gap + verW + 1 gap = description start column.
     const descMax = Math.min(55, term - (4 + nameW + 1 + verW + 1) - 1);
-    lines.push(`  ${c.bold(`Skills · ${skills.length}`)}`);
+    section(`Skills · ${skills.length}`);
     for (const { name, entry } of skills) {
       const ver = entry.frontmatter.version
         ? padCell(entry.frontmatter.version, verW, c.cyan)
@@ -162,7 +166,7 @@ export const list = async (options: CliOptions): Promise<void> => {
   }
 
   if (commands.length) {
-    lines.push("", `  ${c.bold(`Commands · ${commands.length}`)}`);
+    section(`Commands · ${commands.length}`);
     for (const { name, entry } of commands) {
       lines.push(`    /${name}`);
       if (options.verbose) lines.push(`      ${c.dim(origin(entry.source))}`);
@@ -184,7 +188,7 @@ export const list = async (options: CliOptions): Promise<void> => {
       return total === null ? "? tok" : formatTokens(total);
     };
     const tokW = Math.max(...mcp.map((e) => tokenCell(e.entry).length));
-    lines.push("", `  ${c.bold(`MCP · ${mcp.length}`)}`);
+    section(`MCP · ${mcp.length}`);
     for (const { name, entry } of mcp) {
       const count = entry.tools ? Object.keys(entry.tools).length : null;
       const tokenTotal = entry.tools ? sumTokens(entry.tools) : null;
@@ -207,55 +211,45 @@ export const list = async (options: CliOptions): Promise<void> => {
       );
       const detail = serverDetail.get(name);
       const off = disabled.has(name) ? `  ${c.yellow("disabled")}` : "";
+      const auth = count === null && entry.authRequired ? `  ${c.yellow("requires OAuth")}` : "";
       lines.push(
         `    ${name.padEnd(nameW)} ${entry.transport} · ${tools} · ${tokens}` +
           (options.verbose && detail ? `  ${c.dim(detail)}` : "") +
-          off,
+          off + auth,
       );
       if (options.verbose) lines.push(`      ${c.dim(origin(entry.source))}`);
     }
   }
 
-
   if (plugins.length) {
-    lines.push("", `  ${c.bold(`Plugins · ${plugins.length}`)}`);
+    section(`Plugins · ${plugins.length}`);
+    const nameW = Math.max(...plugins.map((e) => e.name.length));
     for (const { name, entry } of plugins) {
-      const requires = options.verbose && entry.requires.length
-        ? `  ${c.dim(`requires: ${entry.requires.map(requirementLabel).join(", ")}`)}`
-        : "";
-      const reports = dependencies.get(name) ?? [];
-      const summary = options.verbose ? "" : reports.map((dependency) =>
-        ` · ${dependency.command}${dependency.installedVersion ? ` ${dependency.installedVersion}` : ""} ${dependency.status === "present" ? c.green("✓") : c.yellow(dependency.status)}`,
-      ).join("");
-      lines.push(`    ${name} ${c.dim(entry.provider)}${requires}${summary}`);
-      for (const dependency of dependencies.get(name) ?? []) {
-        if (options.verbose || dependency.status !== "present") {
-          lines.push(`      ${c.dim(dependencyLabel(dependency))}`);
+      const rows = (dependencies.get(name) ?? []).map((dep) => dependencyRow(dep, options.verbose));
+      const summary = options.verbose ? "" : rows.map((row) => ` · ${marker(row.level, c)} ${row.message}`).join("");
+      lines.push(`    ${name.padEnd(nameW)} ${c.dim(entry.provider)}${summary}`);
+      if (options.verbose) {
+        for (const row of rows) {
+          lines.push(`      ${marker(row.level, c)} ${row.message}`);
+          if (row.detail) lines.push(...row.detail.split("\n").map((line) => `        ${c.dim(line)}`));
         }
+        lines.push(`      ${c.dim(origin(entry.source))}`);
       }
-      if (options.verbose) lines.push(`      ${c.dim(origin(entry.source))}`);
     }
   }
 
   const providers = lock.providers?.length
     ? lock.providers.join(", ")
     : "claude, opencode, codex";
-  lines.push(
-    "",
-    `  ${c.dim(`${providers.includes(",") ? "Providers" : "Provider"}: ${providers}`)}`,
-  );
-  for (const name of needsAuth) {
-    lines.push(
-      `  ${c.yellow(`${name} requires OAuth`)} ${c.dim(
-        `— check the same-named V2 project entry with 'quiver-cli check mcp:${name} --opencode-status'; V1: 'opencode mcp auth ${name}'`,
-      )}`,
-    );
+  if (lines.length) lines.push("");
+  lines.push(`  ${c.dim(`${providers.includes(",") ? "Providers" : "Provider"}: ${providers}`)}`);
+  if (options.verbose) {
+    for (const name of needsAuth) {
+      lines.push(`  ${c.dim(`Check the same-named V2 entry with 'quiver-cli check mcp:${name} --opencode-status'; V1: 'opencode mcp auth ${name}'`)}`);
+    }
+    if (missingTools) {
+      lines.push(`  ${c.dim("Review with 'quiver-cli check', then record snapshots with 'quiver-cli check mcp:<name> --accept'")}`);
+    }
   }
-  if (missingTools) {
-    lines.push(
-      `  ${c.dim("review with 'quiver-cli check', then record snapshots with 'quiver-cli check mcp:<name> --accept'")}`,
-    );
-  }
-  lines.push("");
   ui.block(lines);
 };
