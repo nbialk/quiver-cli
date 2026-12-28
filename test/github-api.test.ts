@@ -73,10 +73,15 @@ describe("GitHub API", () => {
     });
   });
 
-  it("encodes slash refs and validates full commit SHAs", async () => {
-    fetchMock.mockResolvedValue(Response.json({ sha: SHA.toUpperCase() }));
+  it("requests only the plain-text commit SHA and encodes slash refs", async () => {
+    fetchMock.mockResolvedValue(new Response(SHA.toUpperCase()));
     expect(await resolveCommitSha("acme/skills", "release/1.x")).toEqual({ ok: true, value: SHA });
-    expect(fetchMock).toHaveBeenCalledWith("https://api.github.com/repos/acme/skills/commits/release%2F1.x", expect.any(Object));
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("https://api.github.com/repos/acme/skills/commits/release%2F1.x", {
+      headers: {
+        Accept: "application/vnd.github.sha", "User-Agent": "quiver-cli", Authorization: "Bearer test-token-secret",
+      },
+      signal: expect.any(AbortSignal),
+    });
   });
 
   it.each([
@@ -100,12 +105,25 @@ describe("GitHub API", () => {
     },
   );
 
-  it.each([null, [], {}, { sha: 123 }, { sha: "abc123" }, { sha: "g".repeat(40) }, { sha: `${SHA}/../../outside` }, { sha: `${SHA}\n` }])(
-    "rejects malformed commit JSON %j", async (body) => {
-      fetchMock.mockResolvedValue(Response.json(body));
+  it.each([null, "", "a".repeat(39), "g".repeat(40), `${SHA}/../../outside`, `${SHA}\n`, JSON.stringify({ sha: SHA })])(
+    "rejects malformed commit SHA responses %j", async (body) => {
+      fetchMock.mockResolvedValue(new Response(body));
       expect(await resolveCommitSha("acme/skills", "main")).toEqual({ ok: false, reason: "invalid GitHub API response" });
     },
   );
+
+  it("cancels the commit response as soon as it exceeds 40 bytes", async () => {
+    const cancel = vi.fn();
+    fetchMock.mockResolvedValue(new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(Buffer.from(SHA));
+        controller.enqueue(Buffer.from("0"));
+      },
+      cancel,
+    })));
+    expect(await resolveCommitSha("acme/skills", "main")).toEqual({ ok: false, reason: "invalid GitHub API response" });
+    expect(cancel).toHaveBeenCalledOnce();
+  });
 
   it.each(["not JSON: test-token-secret", " ".repeat(1024 * 1024 + 1)])("bounds and sanitizes invalid JSON", async (body) => {
     fetchMock.mockResolvedValue(new Response(body));

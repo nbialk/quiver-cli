@@ -31,9 +31,9 @@ export const isGithubRef = (value: unknown): value is string =>
   !value.includes("..") && !value.includes("@{") && !value.endsWith(".") &&
   value.split("/").every((part) => part && !part.startsWith(".") && !part.endsWith(".lock"));
 
-const headers = (): Record<string, string> => {
+const headers = (accept = "application/vnd.github+json"): Record<string, string> => {
   const h: Record<string, string> = {
-    Accept: "application/vnd.github+json",
+    Accept: accept,
     "User-Agent": "quiver-cli",
   };
   const token = resolveGithubToken();
@@ -56,6 +56,7 @@ const failureReason = (status: number): string => {
 const apiRequest = async <T>(
   path: string,
   consume: (response: Response, signal: AbortSignal) => Promise<ApiResult<T>>,
+  accept?: string,
 ): Promise<ApiResult<T>> => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -63,7 +64,7 @@ const apiRequest = async <T>(
   let response: Response | undefined;
   try {
     response = await fetch(`https://api.github.com/repos/${path}`, {
-      headers: headers(),
+      headers: headers(accept),
       signal: controller.signal,
     });
     if (!response.ok) return { ok: false, reason: failureReason(response.status) };
@@ -102,26 +103,27 @@ export const readBounded = async (
 
 const apiString = (
   path: string,
-  field: string,
-  valid: (value: unknown) => value is string,
+  options: { maxBytes: number; accept?: string },
+  parse: (text: string) => string | undefined,
 ): Promise<ApiResult<string>> => apiRequest(path, async (response, signal) => {
   try {
     if (!response.body) throw new Error("Missing body");
-    const bytes = await readBounded(Readable.fromWeb(response.body), 1024 * 1024, signal);
-    const body: unknown = JSON.parse(bytes.toString("utf8"));
-    if (body && typeof body === "object" && !Array.isArray(body)) {
-      const value = (body as Record<string, unknown>)[field];
-      if (valid(value)) return { ok: true, value };
-    }
+    const bytes = await readBounded(Readable.fromWeb(response.body), options.maxBytes, signal);
+    const value = parse(bytes.toString("utf8"));
+    if (value !== undefined) return { ok: true, value };
   } catch {
     signal.throwIfAborted();
   }
   return { ok: false, reason: "invalid GitHub API response" };
-});
+}, options.accept);
 
 export const fetchDefaultBranch = async (repo: string): Promise<ApiResult<string>> => {
   if (!isGithubRepo(repo)) return { ok: false, reason: "invalid GitHub repository" };
-  return apiString(repo, "default_branch", isGithubRef);
+  return apiString(repo, { maxBytes: 1024 * 1024 }, (text) => {
+    const body: unknown = JSON.parse(text);
+    if (!body || typeof body !== "object" || !("default_branch" in body)) return undefined;
+    return isGithubRef(body.default_branch) ? body.default_branch : undefined;
+  });
 };
 
 export const resolveCommitSha = async (
@@ -131,8 +133,12 @@ export const resolveCommitSha = async (
   if (!isGithubRepo(repo) || !isGithubRef(ref)) {
     return { ok: false, reason: "invalid GitHub repository or ref" };
   }
-  const result = await apiString(`${repo}/commits/${encodeURIComponent(ref)}`, "sha", isCommitSha);
-  return result.ok ? { ok: true, value: result.value.toLowerCase() } : result;
+  // The default commit JSON includes file patches that can exceed the metadata limit.
+  return apiString(
+    `${repo}/commits/${encodeURIComponent(ref)}`,
+    { accept: "application/vnd.github.sha", maxBytes: 40 },
+    (sha) => isCommitSha(sha) ? sha.toLowerCase() : undefined,
+  );
 };
 
 const isGzip = (bytes: Buffer): boolean => bytes[0] === 0x1f && bytes[1] === 0x8b;
