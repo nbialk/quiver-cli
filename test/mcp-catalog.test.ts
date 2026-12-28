@@ -74,14 +74,16 @@ const init = async (...args: string[]) => {
 };
 
 describe("available and built-in MCP definitions", () => {
+  const expectedMcps = [
+    "calendar", "context7", "drive", "excalidraw", "github", "gmail", "langfuse", "langfuse-docs",
+    "linear", "neon", "notion", "playwright", "posthog", "sentry", "slack", "vercel",
+  ];
+
   it("previews all defaults before init without reading a remote catalog or writing files", async () => {
     const report = await result("available", "--type=mcp");
-    expect(report.count).toBe(15);
-    expect(report.mcp.map((item: { name: string }) => item.name)).toEqual([
-      "calendar", "context7", "excalidraw", "github", "gmail", "langfuse", "langfuse-docs",
-      "linear", "neon", "notion", "playwright", "posthog", "sentry", "slack", "vercel",
-    ]);
-    expect(report.mcp.filter((m: { authMethod: string }) => m.authMethod.startsWith("oauth"))).toHaveLength(11);
+    expect(report.count).toBe(expectedMcps.length);
+    expect(report.mcp.map((item: { name: string }) => item.name)).toEqual(expectedMcps);
+    expect(report.mcp.filter((m: { authMethod: string }) => m.authMethod.startsWith("oauth"))).toHaveLength(12);
     expect(report.mcp).toContainEqual(expect.objectContaining({
       id: "mcp:github", source: "builtin", add: "quiver-cli add mcp:github", connect: "quiver-cli connect mcp:github",
     }));
@@ -144,10 +146,10 @@ describe("available and built-in MCP definitions", () => {
       source: resolver.DEFAULT_CATALOG_SOURCE, root, resolved: "a".repeat(40),
     });
     const preview = await result("available");
-    expect(preview.mcp).toHaveLength(15);
+    expect(preview.mcp).toHaveLength(expectedMcps.length);
     expect(preview.commands).toHaveLength(1);
     const initialized = await result("init", "--all", "--providers=opencode");
-    expect(initialized.installed).toHaveLength(16);
+    expect(initialized.installed).toHaveLength(expectedMcps.length + 1);
     const lock = readLockfile(project)!;
     expect(lock.entries["mcp:gmail"]!.source.kind).toBe("builtin");
     expect(lock.entries["command:demo"]!.source.kind).toBe("github");
@@ -160,12 +162,12 @@ describe("available and built-in MCP definitions", () => {
     await init();
     const before = state();
     const report = await result("available", "--type=mcp");
-    expect(report.count).toBe(15);
+    expect(report.count).toBe(expectedMcps.length);
     expect(state()).toEqual(before);
     expect(await result("add", "mcp:context7")).toMatchObject({ added: ["mcp:context7"] });
     const installed = readLockfile(project)!.entries["mcp:context7"]!;
     expect(installed.source).toMatchObject({ kind: "builtin", version: expect.any(String), digest: expect.stringMatching(/^sha256:/) });
-    expect((await result("available", "--type=mcp")).count).toBe(14);
+    expect((await result("available", "--type=mcp")).count).toBe(expectedMcps.length - 1);
     expect(json(".agents/config.json").mcpServers.context7.url).toBe("https://mcp.context7.com/mcp/oauth");
     expect((await result("update", "mcp:context7", "--dry-run")).upToDate).toEqual(["mcp:context7"]);
     expect(await result("add", "mcp:context7")).toMatchObject({ added: [], alreadyInstalled: ["mcp:context7"] });
@@ -299,20 +301,47 @@ describe("MCP connection guide", () => {
     expect([guide, contents("opencode.json"), ...state()].join("")).not.toContain("private-secret");
   });
 
-  it("recognizes an existing client registration without copying or overriding it", async () => {
+  it("sets up Google Drive search and reading in OpenCode with a refreshable, read-only grant", async () => {
+    await init("--providers=opencode");
+    const url = "https://drivemcp.googleapis.com/mcp/v1";
+    const preview = await result("connect", "drive");
+    expect(preview).toMatchObject({
+      id: "mcp:drive", installed: false, authMethod: "oauth-client", detail: url,
+      docs: "https://developers.google.com/workspace/drive/api/guides/configure-mcp-server",
+    });
+    expect(JSON.stringify(preview.steps)).toContain("Drive MCP API");
+    expect(await result("add", "mcp:drive")).toMatchObject({ added: ["mcp:drive"] });
+    expect(readLockfile(project)!.entries["mcp:drive"]!.source.kind).toBe("builtin");
+    expect(json("opencode.json").mcp.servers.drive).toEqual({
+      type: "remote", url,
+      oauth: {
+        client_id: "{env:GOOGLE_MCP_CLIENT_ID}", client_secret: "{env:GOOGLE_MCP_CLIENT_SECRET}",
+        scope: "https://www.googleapis.com/auth/drive.readonly offline_access",
+        callback_port: 19876, redirect_uri: "http://127.0.0.1:19876/callback",
+      },
+    });
+    vi.mocked(readOpencodeStatuses).mockReturnValueOnce(new Map([["drive", "needs_auth"]]));
+    const guide = await invoke("connect", "drive", "--opencode-status");
+    expect(guide).toContain("/mcps → drive");
+    expect(guide).toContain("OpenChamber: MCP → drive → Sign in or Authorize");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(introspect).not.toHaveBeenCalled();
+  });
+
+  it.each(["gmail", "drive"])("preserves an existing %s client registration without copying it", async name => {
     await init("--providers=opencode");
     mkdirSync(join(dir, "config/opencode"), { recursive: true });
-    writeFileSync(join(dir, "user-settings.json"), JSON.stringify({ mcp: { servers: { gmail: {
-      type: "remote", url: "https://gmailmcp.googleapis.com/mcp/v1",
+    writeFileSync(join(dir, "user-settings.json"), JSON.stringify({ mcp: { servers: { [name]: {
+      type: "remote", url: `https://${name}mcp.googleapis.com/mcp/v1`,
       oauth: { client_id: "private-id", client_secret: "private-secret" },
     } } } }));
     symlinkSync(join(dir, "user-settings.json"), join(dir, "config/opencode/opencode.json"));
-    const before = await result("connect", "gmail");
+    const before = await result("connect", name);
     expect(before.providers[0].status).toBe("user-configured");
     expect(JSON.stringify(before)).not.toMatch(/private-id|private-secret|Set GOOGLE_MCP/);
-    await result("add", "mcp:gmail");
+    await result("add", `mcp:${name}`);
     expect(existsSync(join(project, "opencode.json"))).toBe(false);
-    expect((await result("connect", "gmail")).providers[0].status).toBe("user-configured");
+    expect((await result("connect", name)).providers[0].status).toBe("user-configured");
     expect(state().join("")).not.toMatch(/private-id|private-secret/);
   });
 

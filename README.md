@@ -98,14 +98,16 @@ tools. Sign in through the client that will use the server:
 | Client | Sign in |
 | --- | --- |
 | OpenCode V2 | Open `/mcps`, choose the server and sign in. |
+| OpenChamber | In MCP settings, choose the server and select **Sign in** or, if already connected, **Authorize**. |
 | Claude Code | Open `/mcp`, select the server and choose **Authenticate**. |
 | Codex | Run `codex mcp login <name>`. |
 
 Two optional checks give different evidence:
 
-- `quiver-cli connect linear --opencode-status` asks OpenCode about the same
-  name. Opening a project can start plugins and servers. The status has no
-  verified endpoint. Confirm the URL before relying on it.
+- `quiver-cli connect linear --opencode-status` asks the OpenCode CLI about the
+  same name. OpenChamber can run a separate server with its own status.
+  Opening a project can start plugins and servers. The status has no verified
+  endpoint. Confirm the URL before relying on it.
 - `quiver-cli connect linear --verify` contacts the enabled project's HTTP
   endpoint for `tools/list`. It never calls a tool or accepts a baseline.
   A successful request verifies direct access. A 401 can also mean the MCP
@@ -117,7 +119,7 @@ Two optional checks give different evidence:
 | MCP IDs (prefix each with `mcp:`) | Connection |
 | --- | --- |
 | `context7`, `linear`, `neon`, `notion`, `posthog`, `sentry`, `vercel` | Client-managed OAuth over HTTP. [Context7 uses `/mcp/oauth`](https://context7.com/docs/howto/oauth). |
-| `gmail`, `calendar` | One registered [Google Workspace AI-agent OAuth client](https://developers.google.com/workspace/guides/configure-mcp-servers) can cover both services. Enable each API and MCP service. |
+| `gmail`, `calendar`, `drive` | One registered [Google Workspace AI-agent OAuth client](https://developers.google.com/workspace/guides/configure-mcp-servers) can cover all three services. Enable each API and MCP service. |
 | `slack` | Enable the MCP server in an [internal or Marketplace app](https://docs.slack.dev/ai/slack-mcp-server/connect-to-harnesses) and configure its user scopes. |
 | `github` | Install the [official `github-mcp-server` binary](https://github.com/github/github-mcp-server/blob/main/docs/oauth-login.md) on `PATH`. Its `stdio` mode signs in on first tool use on github.com. A server restart can require another login. A supplied `GITHUB_PERSONAL_ACCESS_TOKEN` takes precedence. |
 | `langfuse` | Langfuse Cloud EU: export `LANGFUSE_SECRET_KEY` in the client's environment. Quiver supplies the Bearer scheme. |
@@ -133,6 +135,17 @@ additional access. A matching existing OpenCode registration takes precedence.
 Claude Code and Codex manage these confidential registrations privately.
 Quiver leaves their project entries out to avoid shadowing those settings.
 Codex saves its registered secret in the user's configuration; keep it private.
+
+For [Google Drive](https://developers.google.com/workspace/drive/api/guides/configure-mcp-server),
+enable the Google Drive API and Drive MCP API. Run `quiver-cli connect drive`
+to check your setup. If you already configured `drive` globally in OpenCode,
+OpenChamber can use it across projects. Otherwise, run `quiver-cli add mcp:drive`
+in the target project and sign in. The OpenCode preset requests `drive.readonly`
+for file search and reading, plus `offline_access` to refresh the session.
+Google can list Drive tools before you sign in. To check access in OpenChamber,
+ask it to search Drive for a file by name. If `drive` appears in settings but
+connecting returns `MCP server not found: drive`, reload the configuration on
+OpenChamber's OpenCode server and select **Refresh MCP status**.
 
 Existing installs retain their recorded source. Review a switch to the new
 OAuth definition first:

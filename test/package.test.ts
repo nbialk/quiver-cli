@@ -107,7 +107,9 @@ describe("package smoke", () => {
     expect(readFileSync(join(projectDir, "quiver.lock"), "utf8")).toBe(lock);
     const available = invoke("available", "--type=mcp");
     expect(available.status, available.stderr).toBe(0);
-    expect(JSON.parse(available.stdout)).toMatchObject({ count: 15 });
+    const report = JSON.parse(available.stdout);
+    expect(report.count).toBe(report.mcp.length);
+    expect(report.mcp).toContainEqual(expect.objectContaining({ id: "mcp:drive", source: "builtin", authMethod: "oauth-client" }));
     const added = invoke("add", "mcp:linear");
     expect(added.status, added.stderr).toBe(0);
     expect(JSON.parse(added.stdout).added).toEqual(["mcp:linear"]);
@@ -116,6 +118,6 @@ describe("package smoke", () => {
     expect(JSON.parse(guide.stdout)).toMatchObject({
       auth: "OAuth", installed: true, providers: [{ provider: "claude", status: "configured" }],
     });
-    expect(JSON.parse(invoke("available", "--type=mcp").stdout).count).toBe(14);
+    expect(JSON.parse(invoke("available", "--type=mcp").stdout).count).toBe(report.count - 1);
   });
 });

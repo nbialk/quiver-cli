@@ -63,7 +63,8 @@ export const safeDetail = (name: string, server: McpServer): string => {
 
 export const loginHint = (provider: Provider, name: string): string => {
   switch (provider) {
-    case "opencode": return `OpenCode: /mcps → ${name} → sign in`;
+    case "opencode":
+      return `OpenCode: /mcps → ${name} → sign in · OpenChamber: MCP → ${name} → Sign in or Authorize`;
     case "claude": return `Claude Code: /mcp → ${name} → Authenticate`;
     case "codex": return `Codex: codex mcp login ${name}`;
   }

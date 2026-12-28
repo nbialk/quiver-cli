@@ -17,6 +17,10 @@ const google = {
   callbackPort: 19876,
 };
 
+const googleSetup = (service: string) =>
+  `Enable the ${service} API and ${service} MCP API in Google Cloud. ` +
+  "Create an AI-agent OAuth client or reuse one for Gmail, Calendar and Drive.";
+
 // These are data only. Discovery, installation and setup advice never execute
 // a local server, register an app or start a browser login.
 const presets: Record<string, Preset> = {
@@ -26,12 +30,20 @@ const presets: Record<string, Preset> = {
     }),
     description: "Google Calendar events and invitations",
     docs: "https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server",
-    setup: "Enable Calendar and its MCP service in Google Cloud. Create an AI-agent OAuth client; Gmail can share it.",
+    setup: googleSetup("Calendar"),
   },
   context7: {
     server: oauth("https://mcp.context7.com/mcp/oauth"),
     description: "Current library documentation",
     docs: "https://context7.com/docs/howto/oauth",
+  },
+  drive: {
+    server: oauth("https://drivemcp.googleapis.com/mcp/v1", {
+      ...google, scopes: ["https://www.googleapis.com/auth/drive.readonly", "offline_access"],
+    }),
+    description: "Search and read Google Drive files",
+    docs: "https://developers.google.com/workspace/drive/api/guides/configure-mcp-server",
+    setup: googleSetup("Drive"),
   },
   excalidraw: {
     server: { transport: "http", url: "https://mcp.excalidraw.com" },
@@ -53,7 +65,7 @@ const presets: Record<string, Preset> = {
     }),
     description: "Gmail messages and drafts",
     docs: "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server",
-    setup: "Enable Gmail and its MCP service in Google Cloud. Create an AI-agent OAuth client; Calendar can share it.",
+    setup: googleSetup("Gmail"),
   },
   langfuse: {
     server: {
