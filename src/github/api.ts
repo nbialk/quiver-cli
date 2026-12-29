@@ -31,9 +31,9 @@ export const isGithubRef = (value: unknown): value is string =>
   !value.includes("..") && !value.includes("@{") && !value.endsWith(".") &&
   value.split("/").every((part) => part && !part.startsWith(".") && !part.endsWith(".lock"));
 
-const headers = (): Record<string, string> => {
+const headers = (accept = "application/vnd.github+json"): Record<string, string> => {
   const h: Record<string, string> = {
-    Accept: "application/vnd.github+json",
+    Accept: accept,
     "User-Agent": "quiver-cli",
   };
   const token = resolveGithubToken();
@@ -56,6 +56,7 @@ const failureReason = (status: number): string => {
 const apiRequest = async <T>(
   path: string,
   consume: (response: Response, signal: AbortSignal) => Promise<ApiResult<T>>,
+  accept?: string,
 ): Promise<ApiResult<T>> => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -63,7 +64,7 @@ const apiRequest = async <T>(
   let response: Response | undefined;
   try {
     response = await fetch(`https://api.github.com/repos/${path}`, {
-      headers: headers(),
+      headers: headers(accept),
       signal: controller.signal,
     });
     if (!response.ok) return { ok: false, reason: failureReason(response.status) };
@@ -131,8 +132,17 @@ export const resolveCommitSha = async (
   if (!isGithubRepo(repo) || !isGithubRef(ref)) {
     return { ok: false, reason: "invalid GitHub repository or ref" };
   }
-  const result = await apiString(`${repo}/commits/${encodeURIComponent(ref)}`, "sha", isCommitSha);
-  return result.ok ? { ok: true, value: result.value.toLowerCase() } : result;
+  return apiRequest(`${repo}/commits/${encodeURIComponent(ref)}`, async (response, signal) => {
+    try {
+      if (!response.body) throw new Error("Missing body");
+      const bytes = await readBounded(Readable.fromWeb(response.body), 40, signal);
+      const sha = bytes.toString("utf8");
+      if (isCommitSha(sha)) return { ok: true, value: sha.toLowerCase() };
+    } catch {
+      signal.throwIfAborted();
+    }
+    return { ok: false, reason: "invalid GitHub API response" };
+  }, "application/vnd.github.sha");
 };
 
 const isGzip = (bytes: Buffer): boolean => bytes[0] === 0x1f && bytes[1] === 0x8b;
