@@ -73,10 +73,25 @@ describe("GitHub API", () => {
     });
   });
 
-  it("encodes slash refs and validates full commit SHAs", async () => {
-    fetchMock.mockResolvedValue(Response.json({ sha: SHA.toUpperCase() }));
+  it("encodes slash refs and requests only the commit SHA", async () => {
+    fetchMock.mockResolvedValue(new Response(SHA.toUpperCase()));
     expect(await resolveCommitSha("acme/skills", "release/1.x")).toEqual({ ok: true, value: SHA });
-    expect(fetchMock).toHaveBeenCalledWith("https://api.github.com/repos/acme/skills/commits/release%2F1.x", expect.any(Object));
+    expect(fetchMock).toHaveBeenCalledWith("https://api.github.com/repos/acme/skills/commits/release%2F1.x", {
+      headers: {
+        Accept: "application/vnd.github.sha", "User-Agent": "quiver-cli", Authorization: "Bearer test-token-secret",
+      },
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  it("resolves commits whose JSON representation exceeds the response limit", async () => {
+    fetchMock.mockImplementation(async (_url, options) => {
+      if (new Headers(options?.headers).get("accept") === "application/vnd.github.sha") {
+        return new Response(SHA);
+      }
+      return Response.json({ sha: SHA, files: [{ patch: " ".repeat(1024 * 1024) }] });
+    });
+    expect(await resolveCommitSha("acme/skills", "main")).toEqual({ ok: true, value: SHA });
   });
 
   it.each([
@@ -97,6 +112,13 @@ describe("GitHub API", () => {
     "rejects malformed repository JSON %j", async (body) => {
       fetchMock.mockResolvedValue(Response.json(body));
       expect(await fetchDefaultBranch("acme/skills")).toEqual({ ok: false, reason: "invalid GitHub API response" });
+    },
+  );
+
+  it.each([null, "", "abc123", "g".repeat(40), SHA + String.fromCharCode(10), SHA + "a", JSON.stringify({ sha: SHA })])(
+    "rejects malformed or oversized commit SHA response %#", async (body) => {
+      fetchMock.mockResolvedValue(new Response(body));
+      expect(await resolveCommitSha("acme/skills", "main")).toEqual({ ok: false, reason: "invalid GitHub API response" });
     },
   );
 
