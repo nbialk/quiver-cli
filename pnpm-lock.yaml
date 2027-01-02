@@ -123,7 +123,7 @@ importers:
         version: 7.8.6
       tar:
         specifier: ^8.1.12
-        version: 8.1.12
+        version: 8.2.1
     devDependencies:
       '@types/node':
         specifier: ^22.20.1
@@ -1356,8 +1356,8 @@ packages:
     engines: {node: '>=16 || 14 >=14.17'}
     hasBin: true
 
-  tar@8.1.12:
-    resolution: {integrity: sha512-4XjYPYgLAbjmPxcXv/3CNUO3aNJ17yVhYGbGLlI7ZUnT9BU8Jy24Vs1+6IhLzx3DGPdTom1SNkuvvXblX4CH2w==}
+  tar@8.2.1:
+    resolution: {integrity: sha512-UEFA/1FvBZJDftJjqng+aNGmjCOno9kKg2dpKeXDFwn08CwPCfkPOsVj1ChABiMDs/BMPvRMo11KAsKAxh+C5A==}
     engines: {node: '>=22'}
 
   thenify-all@1.6.0:
@@ -2549,7 +2549,7 @@ snapshots:
       tinyglobby: 0.2.17
       ts-interface-checker: 0.1.13
 
-  tar@8.1.12: {}
+  tar@8.2.1: {}
 
   thenify-all@1.6.0:
     dependencies:
